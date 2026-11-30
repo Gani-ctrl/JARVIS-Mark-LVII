@@ -7091,7 +7091,8 @@ class JarvisUI:
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setApplicationName("MARK LVII — JARVIS")
         self._app.setDesktopFileName("mark-lvi")
-        _icon_path = Path(__file__).resolve().parent / "assets" / "icons" / "jarvis.svg"
+        from core.paths import resource_path
+        _icon_path = resource_path("config/jarvis-256.png")
         if _icon_path.exists():
             from PyQt6.QtGui import QIcon
             self._app.setWindowIcon(QIcon(str(_icon_path)))

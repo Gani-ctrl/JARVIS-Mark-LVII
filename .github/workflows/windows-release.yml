@@ -1,0 +1,116 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Read VERSION
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller pip-licenses
+
+      - name: Generate THIRD_PARTY_LICENSES.txt
+        run: |
+          pip-licenses --format=plain-vertical --with-license-file --no-license-path --output-file=THIRD_PARTY_LICENSES.txt
+
+      - name: Run provider tests and --self-test
+        run: |
+          python providers/_tests.py
+          python main.py --self-test
+
+      - name: Build onedir bundle with PyInstaller
+        run: |
+          pyinstaller jarvis.spec --noconfirm
+
+      - name: Install Inno Setup
+        run: |
+          choco install innosetup -y --no-progress
+
+      - name: Build Windows Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" installer\jarvis.iss
+
+      - name: Silent Install, Self-Test, and Silent Uninstall
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $setup = "dist\Jarvis-Setup-$ver.exe"
+          $installDir = "$env:TEMP\JarvisTestInstall"
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+
+          Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir" -Wait -NoNewWindow
+          if (-not (Test-Path "$installDir\Jarvis.exe")) {
+            throw "Jarvis.exe not found after silent install!"
+          }
+
+          $proc = Start-Process -FilePath "$installDir\Jarvis.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          if ($proc.ExitCode -ne 0) {
+            throw "Jarvis.exe --self-test failed with exit code $($proc.ExitCode)"
+          }
+
+          $unins = "$installDir\unins000.exe"
+          if (Test-Path $unins) {
+            Start-Process -FilePath $unins -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -NoNewWindow
+          }
+
+      - name: Package Portable ZIP and SHA256SUMS
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          Copy-Item installer\README_PORTABLE.txt dist\Jarvis\README.txt
+          Copy-Item THIRD_PARTY_LICENSES.txt dist\Jarvis\THIRD_PARTY_LICENSES.txt
+          Compress-Archive -Path dist\Jarvis\* -DestinationPath "dist\Jarvis-Portable-$ver.zip" -Force
+
+          Get-FileHash "dist\Jarvis-Setup-$ver.exe", "dist\Jarvis-Portable-$ver.zip" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Out-File -FilePath dist\SHA256SUMS.txt -Encoding ascii
+
+          Get-ChildItem dist\Jarvis-Setup-*, dist\Jarvis-Portable-*, dist\SHA256SUMS.txt | Select-Object Name, Length
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-windows-${{ steps.ver.outputs.version }}
+          path: |
+            dist/Jarvis-Setup-*.exe
+            dist/Jarvis-Portable-*.zip
+            dist/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Jarvis-Setup-*.exe
+            dist/Jarvis-Portable-*.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
