@@ -1,0 +1,21 @@
+# Mark-LVII-Jarvis
+
+> A Python desktop AI voice assistant and automation agent with a PyQt6 HUD, Gemini Live / OpenAI-compatible & local Ollama LLM support, Whisper STT, Piper TTS, and extensible plugins. Personalized fork of FatihMakes/Mark-LVII.
+
+## Key Capabilities
+- **Voice & Wake Word**: Real-time audio pipeline (`main.py`, `core/stt.py`, `core/tts.py`, `core/wake_word.py`, `providers/stt_whisper.py`, `providers/tts_piper.py`).
+- **Desktop & Browser Automation**: System control, app launching, file operations, Playwright browser control, and Wayland support (`actions/`, `core/wayland.py`).
+- **Plugins**: Modular plugin system (`core/plugin_loader.py`) with Gmail (`plugins/gmail.py`), Calendar (`plugins/calendar.py`), WhatsApp (`plugins/whatsapp.py`), and Gesture Studio (`plugins/gesture_studio.py`).
+- **Memory & RAG**: Long-term JSON memory (`memory/memory_manager.py`), config management (`memory/config_manager.py`), and local RAG (`actions/rag.py`).
+- **HUD & Dashboard**: PyQt6 desktop HUD (`ui.py`, `core/avatar.py`) and web/mobile companion dashboard (`dashboard/server.py`).
+
+## Repository Layout
+- `main.py`: Application entrypoint, asyncio voice session, and tool dispatch.
+- `ui.py`: PyQt6 main window, 3D/HUD avatar, and thread-safe `JarvisUI` bridge.
+- `core/`: Core engines (`gemini.py`, `llm_client.py`, `plugin_loader.py`, `action_loader.py`, `confirm.py`, `wayland.py`).
+- `providers/`: Modular STT, TTS, and LLM providers (`engine_pipeline.py`, `llm_openai.py`, `stt_whisper.py`, `tts_piper.py`, `_tests.py`).
+- `actions/`: Built-in assistant tools (browser, desktop, files, reminders, RAG, system monitor).
+- `plugins/`: User-extensible plugins (calendar, gmail, whatsapp, gesture_studio).
+- `memory/`: Persistent memory and configuration (`config_manager.py`, `memory_manager.py`).
+- `dashboard/`: FastAPI/HTTP web dashboard (`server.py`, `static/`).
+- `docs/`: Architecture (`ARCHITECTURE.md`), capability audit (`STATUS.md`), and offline LLM guide (`OFFLINE_MODEL.md`).
