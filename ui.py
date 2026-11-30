@@ -7076,6 +7076,13 @@ class MainWindow(QMainWindow):
         self._assistant_name = _read_full_config().get("assistant_name", "JARVIS") or "JARVIS"
         self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. {self._assistant_name} online.")
 
+    def closeEvent(self, event):
+        event.accept()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+        os._exit(0)
+
 
 class _RootShim:
     def __init__(self, app: QApplication):
