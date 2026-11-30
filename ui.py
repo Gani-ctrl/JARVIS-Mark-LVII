@@ -5780,9 +5780,12 @@ class MainWindow(QMainWindow):
     def _toggle_drawer(self, checked: bool):
         self._close_controls()
         self._drawer_btn.setChecked(False)
-        from ui_kit.settings_dialog import UnifiedSettingsDialog
-        dlg = UnifiedSettingsDialog(self)
-        dlg.exec()
+        try:
+            from ui_kit.settings_dialog import UnifiedSettingsDialog
+            dlg = UnifiedSettingsDialog(self)
+            dlg.exec()
+        except Exception as exc:
+            self._log.append_log(f"SYS: Settings dialog error: {exc}")
 
     def _toggle_controls(self, checked: bool):
         if checked:
