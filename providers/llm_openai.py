@@ -293,7 +293,11 @@ class _ToolCallBuffer:
             if fn.get("name"):
                 slot["name"] += fn["name"]
             if fn.get("arguments"):
-                slot["args"] += fn["arguments"]
+                arg_val = fn["arguments"]
+                if isinstance(arg_val, dict):
+                    import json as _json
+                    arg_val = _json.dumps(arg_val)
+                slot["args"] += arg_val
 
     def drain(self) -> list[FunctionCall]:
         calls = []
