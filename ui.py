@@ -5778,13 +5778,11 @@ class MainWindow(QMainWindow):
         threading.Thread(target=work, daemon=True, name="wake-state-warm").start()
 
     def _toggle_drawer(self, checked: bool):
-        if checked:
-            self._close_controls()
-            self._position_quick_drawer()
-            self._quick_drawer.show()
-            self._quick_drawer.raise_()
-        else:
-            self._quick_drawer.hide()
+        self._close_controls()
+        self._drawer_btn.setChecked(False)
+        from ui_kit.settings_dialog import UnifiedSettingsDialog
+        dlg = UnifiedSettingsDialog(self)
+        dlg.exec()
 
     def _toggle_controls(self, checked: bool):
         if checked:
