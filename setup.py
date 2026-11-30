@@ -68,7 +68,7 @@ def _check_python() -> None:
         # today's Python is a worse first impression than a version that
         # turns out to work fine, and if a wheel really is missing pip says
         # so plainly.
-        print(f"\n⚠️  Python {v[0]}.{v[1]} is newer than the "
+        print(f"\nWARNING:  Python {v[0]}.{v[1]} is newer than the "
               f"{MAX_PY[0]}.{MAX_PY[1]} this is tested on. Continuing — if a "
               f"package has no wheel yet, install Python "
               f"{MAX_PY[0]}.{MAX_PY[1]} and run setup with that.")
@@ -87,7 +87,7 @@ def _check_assets() -> None:
     face = HERE / "core" / "face_model.obj"
     if not face.exists() or face.stat().st_size < 4096:
         print(
-            "\n⚠️  core/face_model.obj is missing or truncated — the avatar will "
+            "\nWARNING:  core/face_model.obj is missing or truncated — the avatar will "
             "fall back to the plain glowing core.\n"
             "    Re-clone the repository, or fetch that one file again."
         )
@@ -135,7 +135,7 @@ def main() -> None:
             _run("Installing Playwright browsers (chromium + firefox)…",
                  [str(vp), "-m", "playwright", "install", "chromium", "firefox"])
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
-        print(f"\n⚠️  Playwright browsers were not installed ({e}).")
+        print(f"\nWARNING:  Playwright browsers were not installed ({e}).")
         print("    Everything except browser automation works. Retry later with:")
         print(f'    {vp} -m playwright install chromium firefox')
 
@@ -148,7 +148,7 @@ def main() -> None:
         except ImportError:
             postinstall = VENV / "Scripts" / "pywin32_postinstall.py"
             print(
-                "\n⚠️  pywin32 did not register correctly — desktop-shortcut "
+                "\nWARNING:  pywin32 did not register correctly — desktop-shortcut "
                 "creation will use a slower fallback. To fix it, run:\n"
                 f'    "{vp}" -m pip install --force-reinstall pywin32\n'
                 f'    "{vp}" "{postinstall}" -install'

@@ -821,3 +821,13 @@ Engineered by a developer building a real-world JARVIS-style assistant.
 | --- | --- |
 | YouTube | [@FatihMakes](https://www.youtube.com/@FatihMakes) |
 | Instagram | [@fatihmakes](https://www.instagram.com/fatihmakes) |
+
+
+## New features from upstream
+
+Integrated from [FatihMakes/Mark-LVII](https://github.com/FatihMakes/Mark-LVII) on branch `integrate-upstream-prs`:
+- **PR #167 (Gesture Studio)**: Added `core/gesture_engine.py`, `plugins/gesture_studio.py`, and `GESTURE_STUDIO.md` for gesture-based controls.
+- **PR #169**: Defaulted startup briefing to off in `memory/config_manager.py`.
+- **PR #147**: Fixed `.gitignore` patterns that were silently not matching.
+- **PR #116**: Forced UTF-8 stdout/stderr encoding in `main.py` and added `pip-system-certs` to `requirements.txt` to prevent Windows startup/SSL crashes.
+- **PR #89**: Fixed `setup.py` `UnicodeEncodeError` on Windows cp1252 consoles.

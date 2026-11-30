@@ -8,6 +8,11 @@ _venv_python = _Path(__file__).resolve().parent / ".venv" / "bin" / "python"
 if _venv_python.exists() and _sys.executable != str(_venv_python):
     _os.execv(str(_venv_python), [str(_venv_python)] + _sys.argv)
 
+# Force UTF-8 on stdout/stderr so emoji in log/print calls don't crash on Windows consoles
+if hasattr(_sys.stdout, 'reconfigure'):
+    _sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+if hasattr(_sys.stderr, 'reconfigure'):
+    _sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 import platform as _platform
 import subprocess as _subprocess
 
