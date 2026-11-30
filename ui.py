@@ -7093,6 +7093,7 @@ class JarvisUI:
         self._app.setDesktopFileName("jarvis")
         _icon_path = Path(__file__).resolve().parent / "assets" / "icons" / "jarvis.svg"
         if _icon_path.exists():
+            from PyQt6.QtGui import QIcon
             self._app.setWindowIcon(QIcon(str(_icon_path)))
         self._app.setStyle("Fusion")
         self._win = MainWindow(face_path)
