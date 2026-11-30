@@ -22,6 +22,7 @@ SECTIONS = [
     "Appearance & Theme",
     "Safety",
     "Diagnostics",
+    "What Can You Do?",
     "About",
 ]
 
@@ -260,11 +261,33 @@ class UnifiedSettingsDialog(QDialog):
         dl.addStretch()
         self._pages.addWidget(self._wrap_scroll(dg))
 
-        # 7. About
+        # 7. What Can You Do?
+        wc = QWidget()
+        wcl = QVBoxLayout(wc)
+        wcc = GlassCard("What Can Jarvis Do?")
+        caps = QLabel(
+            "• <b>Voice & Chat</b>: Natural conversation via Gemini Live or offline Ollama<br>"
+            "• <b>Apps & System</b>: Open/close apps, volume, mute, brightness, system stats<br>"
+            "• <b>Web & YouTube</b>: Search the web, play/summarize YouTube videos<br>"
+            "• <b>Files & Code</b>: Read/process files, coding helper, dev agent<br>"
+            "• <b>Productivity</b>: Reminders, routines, weather, flight finder, RAG search<br>"
+            "• <b>Plugins</b>: Gmail, Google Calendar, WhatsApp, Gesture Studio<br>"
+            "• <b>Shortcuts</b>: <code>F4</code> Mute/Unmute · <code>F11</code> Fullscreen · <code>Esc</code> Interrupt"
+        )
+        caps.setWordWrap(True)
+        wcc.root.addWidget(caps)
+        wcl.addWidget(wcc)
+        wcl.addStretch()
+        self._pages.addWidget(self._wrap_scroll(wc))
+
+        # 8. About
         ab = QWidget()
         abl = QVBoxLayout(ab)
         abc = GlassCard("Mark-LVII-Jarvis")
-        abc.root.addWidget(QLabel("Personalized fork of FatihMakes/Mark-LVII · Licensed under CC BY-NC 4.0."))
+        abc.root.addWidget(QLabel(
+            "Made by Mohit Raj · Based on Mark-LVII by FatihMakes (CC BY-NC 4.0).\n"
+            "Free and non-commercial software."
+        ))
         abl.addWidget(abc)
         abl.addStretch()
         self._pages.addWidget(self._wrap_scroll(ab))
