@@ -5782,7 +5782,7 @@ class MainWindow(QMainWindow):
         self._drawer_btn.setChecked(False)
         try:
             from ui_kit.settings_dialog import UnifiedSettingsDialog
-            dlg = UnifiedSettingsDialog(self)
+            dlg = UnifiedSettingsDialog(parent=self)
             dlg.exec()
         except Exception as exc:
             self._log.append_log(f"SYS: Settings dialog error: {exc}")
