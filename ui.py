@@ -5610,17 +5610,17 @@ class MainWindow(QMainWindow):
                 background: {C.DARK};
                 border: 1px solid {C.BORDER_B};
                 border-top: none;
-                border-radius: 0 0 6px 6px;
+                border-radius: 0 0 10px 10px;
             }}
         """)
         w.hide()
 
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(12, 10, 12, 12)
-        lay.setSpacing(6)
+        lay.setContentsMargins(14, 12, 14, 14)
+        lay.setSpacing(8)
 
         hdr = QLabel("◈  SETTINGS & SETUP")
-        hdr.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+        hdr.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {C.PRI}; background: transparent; "
                           f"border-bottom: 1px solid {C.BORDER}; padding-bottom: 6px;")
         lay.addWidget(hdr)
