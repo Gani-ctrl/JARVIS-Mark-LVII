@@ -7,7 +7,6 @@ VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 datas = [
     (str(ROOT / "VERSION"), "."),
-    (str(ROOT / "face.png"), "."),
     (str(ROOT / "config" / "jarvis.ico"), "config"),
     (str(ROOT / "config" / "jarvis-16.png"), "config"),
     (str(ROOT / "config" / "jarvis-32.png"), "config"),
