@@ -5648,7 +5648,7 @@ class MainWindow(QMainWindow):
         self._autostart_btn.clicked.connect(self._toggle_autostart)
         lay.addWidget(self._autostart_btn)
 
-        cust_btn = QPushButton("✦  Appearance & Theme")
+        cust_btn = QPushButton("✦  Appearance && Theme")
         cust_btn.setFixedHeight(32)
         cust_btn.setFont(QFont("Courier New", 9))
         cust_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -5656,7 +5656,7 @@ class MainWindow(QMainWindow):
         cust_btn.clicked.connect(self._open_customize)
         lay.addWidget(cust_btn)
 
-        audio_btn = QPushButton("🎧  Audio & Microphone")
+        audio_btn = QPushButton("🎧  Audio && Microphone")
         audio_btn.setFixedHeight(32)
         audio_btn.setFont(QFont("Courier New", 9))
         audio_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -5664,7 +5664,7 @@ class MainWindow(QMainWindow):
         audio_btn.clicked.connect(self._open_audio_devices)
         lay.addWidget(audio_btn)
 
-        mem_btn = QPushButton("🧠  Memory & Context")
+        mem_btn = QPushButton("🧠  Memory && Context")
         mem_btn.setFixedHeight(32)
         mem_btn.setFont(QFont("Courier New", 9))
         mem_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -5688,7 +5688,7 @@ class MainWindow(QMainWindow):
         settings_btn.clicked.connect(self._open_plugin_settings)
         lay.addWidget(settings_btn)
 
-        prov_btn = QPushButton("🔌  AI Engine & Models")
+        prov_btn = QPushButton("🔌  AI Engine && Models")
         prov_btn.setFixedHeight(32)
         prov_btn.setFont(QFont("Courier New", 9))
         prov_btn.setCursor(Qt.CursorShape.PointingHandCursor)
