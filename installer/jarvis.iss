@@ -66,7 +66,7 @@ begin
   if CurUninstallStep = usPostUninstall then
   begin
     DataDir := ExpandConstant('{userappdata}\Jarvis');
-    if DirExists(DataDir) then
+    if (not UninstallSilent()) and DirExists(DataDir) then
     begin
       if MsgBox('Do you also want to delete your Jarvis user data (config, API keys, logs, models) in ' + DataDir + '?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin

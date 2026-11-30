@@ -2681,8 +2681,9 @@ def _run_self_test() -> int:
     probe = get_logs_dir() / ".write_test"
     probe.write_text("ok", encoding="utf-8")
     probe.unlink(missing_ok=True)
-    print(f"OK version={ver} data_dir={data_dir}")
-    return 0
+    print(f"OK version={ver} data_dir={data_dir}", flush=True)
+    import os
+    os._exit(0)
 
 
 def main():
