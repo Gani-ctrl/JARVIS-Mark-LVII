@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Jarvis
+Comment=Mark LVII Desktop AI Voice Assistant
+Exec=jarvis.sh
+Icon=jarvis
+Terminal=false
+Categories=Utility;
+StartupWMClass=jarvis
+StartupNotify=true

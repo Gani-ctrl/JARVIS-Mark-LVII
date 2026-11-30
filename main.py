@@ -2662,7 +2662,36 @@ class JarvisLive:
             print(f"[JARVIS] Reconnecting in {delay}s...")
             await asyncio.sleep(delay)
 
+def _run_self_test() -> int:
+    """Headless smoke check used by CI after install."""
+    from core.paths import (
+        get_data_dir,
+        get_logs_dir,
+        get_version,
+        resource_path,
+        setup_utf8_and_logging,
+    )
+    setup_utf8_and_logging()
+    ver = get_version()
+    ico = resource_path("config/jarvis.ico")
+    if not ico.exists():
+        print(f"FAIL: missing icon at {ico}", file=sys.stderr)
+        return 1
+    data_dir = get_data_dir()
+    probe = get_logs_dir() / ".write_test"
+    probe.write_text("ok", encoding="utf-8")
+    probe.unlink(missing_ok=True)
+    print(f"OK version={ver} data_dir={data_dir}")
+    return 0
+
+
 def main():
+    if "--self-test" in sys.argv:
+        raise SystemExit(_run_self_test())
+
+    from core.paths import setup_utf8_and_logging
+    setup_utf8_and_logging()
+
     ui = JarvisUI("face.png")
 
     def runner():
@@ -2675,6 +2704,7 @@ def main():
 
     threading.Thread(target=runner, daemon=True).start()
     ui.root.mainloop()
+    os._exit(0)
 
 if __name__ == "__main__":
     main()

@@ -87,7 +87,7 @@ def _read_full_config() -> dict:
 
 # Single source of truth for the release name — the window title, the header
 # badge and the readme must never disagree again.
-APP_VERSION  = "MARK LVI"
+APP_VERSION  = "MARK LVII"
 APP_PROTOCOL = APP_VERSION.split()[-1]
 
 _DEFAULT_W, _DEFAULT_H = 980, 700
@@ -5344,44 +5344,63 @@ class MainWindow(QMainWindow):
         lay.addWidget(self._ctrl_btn)
         lay.addStretch()
 
-        mid = QVBoxLayout(); mid.setSpacing(1)
+        mid = QVBoxLayout(); mid.setSpacing(4)
         _disp = self._assistant_name.upper()
         self._title_lbl = QLabel(_disp)
         self._title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._title_lbl.setFont(QFont("Courier New", 18, QFont.Weight.Bold))
+        self._title_lbl.setFont(QFont("Courier New", 16, QFont.Weight.Bold))
         self._title_lbl.setStyleSheet(f"""
             color: {C.PRI}; background: transparent;
             letter-spacing: 6px;
         """)
         mid.addWidget(self._title_lbl)
-        _sub_text = ("A Friendly Assistant"
-                     if _disp in ("JARVIS", "J.A.R.V.I.S")
-                     else "Personal AI Assistant")
-        self._sub_lbl = QLabel(_sub_text)
-        self._sub_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._sub_lbl.setFont(QFont("Courier New", 7))
-        self._sub_lbl.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
-        mid.addWidget(self._sub_lbl)
 
-        # ── Offline / model / state indicators ──────────────────────────
+        # Single clean status pill (Online/Offline · Model · State)
+        pill = QWidget()
+        pill.setStyleSheet(f"""
+            background: {C.PANEL2};
+            border: 1px solid {C.BORDER_B};
+            border-radius: 10px;
+        """)
+        pill_lay = QHBoxLayout(pill)
+        pill_lay.setContentsMargins(10, 2, 10, 2)
+        pill_lay.setSpacing(6)
+
+        self._pulse_dot = None
+        try:
+            from ui_kit.components import PulseDot
+            from ui_kit.theme import TOKENS
+            self._pulse_dot = PulseDot(TOKENS["text_muted"])
+            pill_lay.addWidget(self._pulse_dot)
+        except Exception:
+            pass
+
         self._offline_lbl = QLabel("● OFFLINE")
-        self._offline_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._offline_lbl.setFont(QFont("Courier New", 7))
-        self._offline_lbl.setStyleSheet(f"color: #ff4444; background: transparent;")
-        mid.addWidget(self._offline_lbl)
+        self._offline_lbl.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        self._offline_lbl.setStyleSheet("color: #ff4444; background: transparent; border: none;")
+        pill_lay.addWidget(self._offline_lbl)
 
-        self._model_lbl = QLabel("model: —")
-        self._model_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sep1 = QLabel("·")
+        sep1.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent; border: none;")
+        pill_lay.addWidget(sep1)
+
+        self._model_lbl = QLabel("No model")
         self._model_lbl.setFont(QFont("Courier New", 7))
-        self._model_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        mid.addWidget(self._model_lbl)
+        self._model_lbl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent; border: none;")
+        pill_lay.addWidget(self._model_lbl)
 
-        self._state_lbl = QLabel("idle")
-        self._state_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sep2 = QLabel("·")
+        sep2.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent; border: none;")
+        pill_lay.addWidget(sep2)
+
+        self._state_lbl = QLabel("Idle")
         self._state_lbl.setFont(QFont("Courier New", 7))
-        self._state_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        mid.addWidget(self._state_lbl)
-        # ─────────────────────────────────────────────────────────────────
+        self._state_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent; border: none;")
+        pill_lay.addWidget(self._state_lbl)
+
+        self._sub_lbl = QLabel("")
+        self._sub_lbl.hide()
+        mid.addWidget(pill, alignment=Qt.AlignmentFlag.AlignCenter)
 
         lay.addLayout(mid)
         lay.addStretch()
@@ -5497,16 +5516,36 @@ class MainWindow(QMainWindow):
         sep.setStyleSheet(f"color: {C.BORDER}; margin: 2px 0;")
         lay.addWidget(sep)
 
-        lay.addWidget(_sec("FILE UPLOAD"))
+        upload_hdr = QPushButton("▸ FILE UPLOAD  (click to toggle)")
+        upload_hdr.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        upload_hdr.setCursor(Qt.CursorShape.PointingHandCursor)
+        upload_hdr.setStyleSheet(f"""
+            QPushButton {{
+                color: {C.TEXT_MED}; background: transparent;
+                border: none; text-align: left; padding: 2px 0;
+            }}
+            QPushButton:hover {{ color: {C.PRI}; }}
+        """)
+        lay.addWidget(upload_hdr)
+
         self._drop_zone = FileDropZone()
         self._drop_zone.file_selected.connect(self._on_file_selected)
+        self._drop_zone.hide()
         lay.addWidget(self._drop_zone)
 
         self._file_hint = QLabel("No file loaded — drop or click above to upload")
         self._file_hint.setFont(QFont("Courier New", 7))
         self._file_hint.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
         self._file_hint.setWordWrap(True)
+        self._file_hint.hide()
         lay.addWidget(self._file_hint)
+
+        def _toggle_upload():
+            vis = not self._drop_zone.isVisible()
+            self._drop_zone.setVisible(vis)
+            self._file_hint.setVisible(vis)
+            upload_hdr.setText("▾ FILE UPLOAD" if vis else "▸ FILE UPLOAD  (click to toggle)")
+        upload_hdr.clicked.connect(_toggle_upload)
 
         sep2 = QFrame(); sep2.setFrameShape(QFrame.Shape.HLine)
         sep2.setStyleSheet(f"color: {C.BORDER}; margin: 2px 0;")
@@ -7037,6 +7076,13 @@ class MainWindow(QMainWindow):
         self._assistant_name = _read_full_config().get("assistant_name", "JARVIS") or "JARVIS"
         self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. {self._assistant_name} online.")
 
+    def closeEvent(self, event):
+        event.accept()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+        os._exit(0)
+
 
 class _RootShim:
     def __init__(self, app: QApplication):
@@ -7050,6 +7096,13 @@ class _RootShim:
 class JarvisUI:
     def __init__(self, face_path: str, size=None):
         self._app = QApplication.instance() or QApplication(sys.argv)
+        self._app.setApplicationName("MARK LVII — JARVIS")
+        self._app.setDesktopFileName("mark-lvi")
+        from core.paths import resource_path
+        _icon_path = resource_path("config/jarvis-256.png")
+        if _icon_path.exists():
+            from PyQt6.QtGui import QIcon
+            self._app.setWindowIcon(QIcon(str(_icon_path)))
         self._app.setStyle("Fusion")
         self._win = MainWindow(face_path)
         self.root = _RootShim(self._app)

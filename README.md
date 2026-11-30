@@ -16,7 +16,15 @@
 
 **Mark-LVII-Jarvis** is a personalized fork of [FatihMakes/Mark-LVII](https://github.com/FatihMakes/Mark-LVII). It combines a real-time PyQt6 holographic-style HUD with voice interaction, desktop and browser automation, local RAG, and modular plugins for daily workflows.
 
-> **Demo / Screenshots**: _Placeholder — add a `docs/demo.gif` or HUD screenshot here._
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/hud.png" alt="Mark-LVII-Jarvis HUD" width="85%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings.png" alt="Unified Settings" width="48%" />
+  <img src="docs/screenshots/wizard.png" alt="First-Run Setup Wizard" width="48%" />
+</p>
 
 ## Features
 
