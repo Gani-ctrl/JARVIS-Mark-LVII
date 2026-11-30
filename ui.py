@@ -5809,10 +5809,10 @@ class MainWindow(QMainWindow):
             self._ctrl_btn.setChecked(False)
 
     def _place_drawer(self, drawer, left: int):
-        _W = 220
+        _W = 284
         drawer.setFixedWidth(_W)
         drawer.adjustSize()
-        drawer.setGeometry(left, 54, _W, drawer.sizeHint().height())
+        drawer.setGeometry(left, 66, _W, drawer.sizeHint().height())
 
     def _position_quick_drawer(self):
         if hasattr(self, "_quick_drawer"):
@@ -7105,6 +7105,10 @@ class JarvisUI:
             from PyQt6.QtGui import QIcon
             self._app.setWindowIcon(QIcon(str(_icon_path)))
         self._app.setStyle("Fusion")
+        self._app.setStyleSheet(
+            "QToolTip { background-color: #0A1220; color: #E6F1FF; "
+            "border: 1px solid #00E5FF; padding: 4px 8px; border-radius: 4px; }"
+        )
         self._win = MainWindow(face_path)
         self.root = _RootShim(self._app)
         self._win.show()
