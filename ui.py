@@ -7089,8 +7089,8 @@ class _RootShim:
 class JarvisUI:
     def __init__(self, face_path: str, size=None):
         self._app = QApplication.instance() or QApplication(sys.argv)
-        self._app.setApplicationName("Jarvis")
-        self._app.setDesktopFileName("jarvis")
+        self._app.setApplicationName("MARK LVII — JARVIS")
+        self._app.setDesktopFileName("mark-lvi")
         _icon_path = Path(__file__).resolve().parent / "assets" / "icons" / "jarvis.svg"
         if _icon_path.exists():
             from PyQt6.QtGui import QIcon

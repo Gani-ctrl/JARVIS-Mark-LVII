@@ -2675,6 +2675,7 @@ def main():
 
     threading.Thread(target=runner, daemon=True).start()
     ui.root.mainloop()
+    os._exit(0)
 
 if __name__ == "__main__":
     main()
