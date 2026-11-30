@@ -1198,6 +1198,12 @@ class JarvisLive:
         if mem_str:
             parts.append(mem_str)
         parts.append(sys_prompt)
+        parts.append(
+            "STRICT LANGUAGE & BEHAVIOR RULES:\n"
+            "- Speak and understand ONLY English or Hindi/Hinglish. Never reply in Spanish or any other language.\n"
+            "- If the user's audio is unclear, background noise, or just 'Hey Jarvis', reply briefly ('Yes, how can I help?') or stay quiet — never invent random topics or speak unprompted.\n"
+            "- When the user asks to open the camera, keep the camera stream open and describe the live feed as things happen until they ask to close it."
+        )
 
         cfg = dict(
             response_modalities=["AUDIO"],
