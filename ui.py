@@ -5816,6 +5816,7 @@ class MainWindow(QMainWindow):
 
     def _position_quick_drawer(self):
         if hasattr(self, "_quick_drawer"):
+            self._quick_drawer.setFixedWidth(284)
             self._place_drawer(self._quick_drawer, 12)
 
     def _position_ctrl_drawer(self):
