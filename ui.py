@@ -3118,12 +3118,33 @@ class ProvidersOverlay(_HudOverlay):
         else:
             w, lay = self._box([])
             lay.addWidget(self._label(
-                "Nothing to set up. Your voice goes to Gemini and comes back as "
-                "speech over one connection, with the transcript and every tool "
-                "call on the same wire.", 8, C.TEXT_DIM))
+                "GEMINI LIVE — Enter your Gemini API key below. Your voice, replies, "
+                "and tools all run over one fast connection.", 10, C.TEXT))
+            key_row = QHBoxLayout()
+            key_row.setSpacing(8)
+            self._gemini_key_edit = QLineEdit()
+            self._gemini_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+            self._gemini_key_edit.setPlaceholderText("Paste your Gemini API key (AIza...) here")
+            self._gemini_key_edit.setText(_read_full_config().get("gemini_api_key", ""))
+            self._gemini_key_edit.setMinimumHeight(34)
+            show_btn = QPushButton("Show")
+            show_btn.setFixedSize(64, 34)
+            show_btn.clicked.connect(lambda: (
+                self._gemini_key_edit.setEchoMode(
+                    QLineEdit.EchoMode.Normal
+                    if self._gemini_key_edit.echoMode() == QLineEdit.EchoMode.Password
+                    else QLineEdit.EchoMode.Password
+                ),
+                show_btn.setText(
+                    "Hide" if self._gemini_key_edit.echoMode() == QLineEdit.EchoMode.Normal else "Show"
+                ),
+            ))
+            key_row.addWidget(self._gemini_key_edit, 1)
+            key_row.addWidget(show_btn)
+            lay.addLayout(key_row)
             lay.addWidget(self._label(
-                "Pick MY OWN SETUP above to run it on your own machine, or "
-                "through another company's model.", 7, C.TEXT_DIM))
+                "Or pick MY OWN SETUP above to run locally with Ollama (no API key needed).",
+                9, C.TEXT_DIM))
             self._body_lay.addWidget(w)
 
         self._body_lay.addWidget(self._sidecar_box_widget())
@@ -3603,6 +3624,12 @@ class ProvidersOverlay(_HudOverlay):
                                            save_providers)
 
         before = (get_provider_mode(), dict(get_pipeline()))
+        if hasattr(self, "_gemini_key_edit") and self._gemini_key_edit is not None:
+            gk = self._gemini_key_edit.text().strip()
+            if gk:
+                cfg = _read_full_config()
+                cfg["gemini_api_key"] = gk
+                API_FILE.write_text(json.dumps(cfg, indent=4), encoding="utf-8")
 
         # ONE write, not five. See save_providers for what the five cost.
         creds = {pid: self._values(pid) for pid in list(self._edits)}
