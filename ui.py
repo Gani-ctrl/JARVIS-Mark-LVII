@@ -5366,6 +5366,15 @@ class MainWindow(QMainWindow):
         pill_lay.setContentsMargins(10, 2, 10, 2)
         pill_lay.setSpacing(6)
 
+        self._pulse_dot = None
+        try:
+            from ui_kit.components import PulseDot
+            from ui_kit.theme import TOKENS
+            self._pulse_dot = PulseDot(TOKENS["text_muted"])
+            pill_lay.addWidget(self._pulse_dot)
+        except Exception:
+            pass
+
         self._offline_lbl = QLabel("● OFFLINE")
         self._offline_lbl.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
         self._offline_lbl.setStyleSheet("color: #ff4444; background: transparent; border: none;")
@@ -7080,6 +7089,11 @@ class _RootShim:
 class JarvisUI:
     def __init__(self, face_path: str, size=None):
         self._app = QApplication.instance() or QApplication(sys.argv)
+        self._app.setApplicationName("Jarvis")
+        self._app.setDesktopFileName("jarvis")
+        _icon_path = Path(__file__).resolve().parent / "assets" / "icons" / "jarvis.svg"
+        if _icon_path.exists():
+            self._app.setWindowIcon(QIcon(str(_icon_path)))
         self._app.setStyle("Fusion")
         self._win = MainWindow(face_path)
         self.root = _RootShim(self._app)
