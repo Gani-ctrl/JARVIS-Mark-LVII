@@ -188,6 +188,9 @@ class PipelineEngine:
             max_tools=self.caps.get("max_tools"),
             max_chars=self.caps.get("max_tool_chars"),
         )
+        # Keep the full (unbudgeted) list so intent routing can pick the
+        # relevant tools per request instead of always sending the same slice.
+        self._all_declarations = list(decls)
         fmt = self.caps.get("tool_format")
         if not self.caps.get("tools") or not self._declarations:
             self._tools = None
@@ -206,7 +209,8 @@ class PipelineEngine:
         if kept < total:
             self._log(f"SYS: {kept} of {total} tools declared "
                       f"({schema.payload_size(self._declarations):,} chars) — "
-                      f"this model's budget.")
+                      f"this model's budget. Intent routing adds relevant "
+                      f"tools per turn on top of this baseline.")
 
     def tool_names(self) -> list[str]:
         """What the model was actually offered. main.py uses this to decide what
@@ -217,6 +221,36 @@ class PipelineEngine:
             if n:
                 out.append(n)
         return out
+
+    def _tools_for_turn(self) -> list[dict] | None:
+        """Return the tool declarations for this turn.
+
+        Uses intent routing on the last user message to select only the
+        relevant 6-10 tools, plus the always-on essentials. Falls back to the
+        pre-converted baseline when there is no user query to route from
+        (e.g. a tool-result turn or a system alert).
+        """
+        if not self.caps.get("tools") or not self._all_declarations:
+            return self._tools
+
+        # Find the last user message to route from.
+        query = ""
+        for msg in reversed(self._messages()):
+            if msg.get("role") == "user":
+                query = msg.get("content", "") or ""
+                break
+
+        if not query.strip():
+            return self._tools
+
+        max_tools = self.caps.get("max_tools") or 10
+        routed = schema.intent_route(query, self._all_declarations, max_tools=max_tools)
+        fmt = self.caps.get("tool_format")
+        if fmt == "prompt":
+            # Prompt-mode: declarations go into the system prompt, not as
+            # structured tools. Rebuild the system portion for this turn.
+            return None  # handled by _messages() below
+        return schema.convert(routed, fmt)
 
     # ── history ──────────────────────────────────────────────────────────────
     def _messages(self) -> list[dict]:
@@ -447,7 +481,13 @@ class PipelineEngine:
         thinking = _ReasoningFilter()
         pending = ""            # visible text not yet a whole sentence
         try:
-            async for ev in self._llm.chat(self._messages(), self._tools):
+            # ── Intent routing: pick only the tools this turn needs ──────────
+            # The last user message tells us what the user wants; match its
+            # keywords to tool categories and send only the relevant 6-10.
+            # On tool-result turns there is no new user query, so keep the
+            # pre-converted baseline tools.
+            tools_for_turn = self._tools_for_turn()
+            async for ev in self._llm.chat(self._messages(), tools_for_turn):
                 if ev.get("text"):
                     visible = thinking.feed(ev["text"])
                     if visible and first_word is None:
@@ -767,7 +807,8 @@ class PipelineEngine:
         self._timing = {"heard_s": _a.duration_s(pcm, sample_rate)}
         t0 = time.monotonic()
         try:
-            text = (await self._stt.transcribe(pcm, sample_rate)).strip()
+            text = (await self._stt.transcribe(pcm, sample_rate,
+                                               log=self._log)).strip()
         except Exception as e:
             self._report("speech recognition", self._stt, e)
             return ""

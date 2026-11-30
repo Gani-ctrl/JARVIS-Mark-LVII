@@ -17,6 +17,8 @@ from pathlib import Path
 
 from core import appidentity, outcome
 from core.lazyimport import LazyModule, installed
+from core.wayland import session_type, is_wayland, capture_screen_via_portal, \
+    request_remote_control, portal_status
 
 # pyautogui and pyperclip are imported on first USE, not at launch — see
 # core/lazyimport.py for why and for what stays the same. The flags still mean
@@ -80,15 +82,28 @@ def _safe_screenshot_path(requested: str | None) -> Path:
         pass
     return fallback
 
-def _require_pyautogui():
-    """Refuse early, with the sentence that says what to install.
+def _wayland_input_available() -> bool:
+    """On Wayland, pyautogui cannot drive other applications. Check if the
+    RemoteDesktop portal can grant input permission, and report the result."""
+    if not is_wayland():
+        return True  # X11 — pyautogui works normally
+    available, reason = request_remote_control()
+    if available:
+        print(f"[Computer] Wayland input: {reason}")
+        return True
+    print(f"[Computer] Wayland input not available: {reason}")
+    return False
 
-    The import itself is the module `__getattr__`'s job; this stays exactly
-    what it was — the check that turns a missing optional dependency into an
-    instruction rather than a traceback.
-    """
+
+def _require_pyautogui_wayland_aware() -> None:
+    """Like _require_pyautogui, but on Wayland also checks portal permission."""
     if not _PYAUTOGUI:
         raise RuntimeError("PyAutoGUI not installed. Run: pip install pyautogui")
+    if not _wayland_input_available():
+        raise RuntimeError(
+            "Cannot control other applications on Wayland without RemoteDesktop "
+            "portal permission. The compositor must grant it first."
+        )
 
 
 def _require_pyperclip() -> bool:
@@ -174,14 +189,14 @@ def _user_profile() -> dict:
     return {}
 
 def _type(text: str, interval: float = 0.03) -> str:
-    _require_pyautogui()
+    _require_pyautogui_wayland_aware()
     time.sleep(0.3)
     pyautogui.typewrite(text, interval=interval)
     return f"Typed: {text[:60]}{'…' if len(text) > 60 else ''}"
 
 
 def _smart_type(text: str, clear_first: bool = True) -> str:
-    _require_pyautogui()
+    _require_pyautogui_wayland_aware()
     if clear_first:
         _clear_field()
         time.sleep(0.1)
@@ -198,7 +213,7 @@ def _smart_type(text: str, clear_first: bool = True) -> str:
 
 
 def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
-    _require_pyautogui()
+    _require_pyautogui_wayland_aware()
     if x is not None and y is not None:
         pyautogui.click(x, y, button=button, clicks=clicks)
         return f"{'Double-c' if clicks == 2 else 'C'}licked ({x}, {y}) [{button}]"
@@ -207,37 +222,33 @@ def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
 
 
 def _hotkey(*keys) -> str:
-    _require_pyautogui()
+    _require_pyautogui_wayland_aware()
     pyautogui.hotkey(*keys)
     return f"Hotkey: {'+'.join(keys)}"
 
 
 def _press(key: str) -> str:
-    _require_pyautogui()
+    _require_pyautogui_wayland_aware()
     pyautogui.press(key)
     return f"Pressed: {key}"
 
 
 def _scroll(direction: str = "down", amount: int = 3) -> str:
-    _require_pyautogui()
+    _require_pyautogui_wayland_aware()
     vertical   = direction in ("up", "down")
-    amount     = max(1, min(60, abs(int(amount))))
-    # `amount` is wheel notches. pyautogui counts 1/120 of a notch on Windows and
-    # whole notches elsewhere, so "scroll 3" moved the page by nothing on Windows.
-    units      = amount * 120 if sys.platform == "win32" else amount
-    clicks     = units if direction in ("up", "right") else -units
+    clicks     = amount if direction in ("up", "right") else -amount
     pyautogui.scroll(clicks) if vertical else pyautogui.hscroll(clicks)
     return f"Scrolled {direction} ×{amount}"
 
 
 def _move(x: int, y: int, duration: float = 0.3) -> str:
-    _require_pyautogui()
+    _require_pyautogui_wayland_aware()
     pyautogui.moveTo(x, y, duration=duration)
     return f"Mouse → ({x}, {y})"
 
 
 def _drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.5) -> str:
-    _require_pyautogui()
+    _require_pyautogui_wayland_aware()
     pyautogui.moveTo(x1, y1, duration=0.2)
     pyautogui.dragTo(x2, y2, duration=duration, button="left")
     return f"Dragged ({x1},{y1}) → ({x2},{y2})"
@@ -255,7 +266,7 @@ def _clipboard_paste(text: str) -> str:
     if _require_pyperclip():
         pyperclip.copy(text)
         time.sleep(0.1)
-        _require_pyautogui()
+        _require_pyautogui_wayland_aware()
         paste_key = "command" if _get_os() == "mac" else "ctrl"
         pyautogui.hotkey(paste_key, "v")
         return f"Pasted: {text[:60]}{'…' if len(text) > 60 else ''}"
@@ -263,15 +274,26 @@ def _clipboard_paste(text: str) -> str:
 
 
 def _screenshot(save_path: str | None = None) -> str:
-    _require_pyautogui()
     path = _safe_screenshot_path(save_path)
-    img  = pyautogui.screenshot()
+
+    # ── Wayland: screen capture needs the XDG Desktop Portal (user consent) ──
+    if is_wayland():
+        img_bytes, reason = capture_screen_via_portal()
+        if img_bytes is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(img_bytes)
+            return f"Screenshot saved: {path} (via Wayland ScreenCast portal)"
+        # Fall through to mss/pyautogui which may work under XWayland.
+        print(f"[Computer] Wayland portal capture not available: {reason}")
+
+    _require_pyautogui_wayland_aware()
+    img = pyautogui.screenshot()
     img.save(str(path))
     return f"Screenshot saved: {path}"
 
 
 def _clear_field() -> str:
-    _require_pyautogui()
+    _require_pyautogui_wayland_aware()
     select_key = "command" if _get_os() == "mac" else "ctrl"
     pyautogui.hotkey(select_key, "a")
     time.sleep(0.1)
@@ -309,6 +331,10 @@ def _focus_window(title: str) -> str:
             return f"focus_window (macOS) failed: {e}"
 
     if os_name == "linux":
+        if is_wayland():
+            return ("focus_window (Linux/Wayland): wmctrl and xdotool cannot "
+                    "control other windows on Wayland. Use the RemoteDesktop "
+                    "portal or switch to X11 for window focus control.")
         try:
             result = subprocess.run(
                 ["wmctrl", "-a", title],
@@ -470,7 +496,7 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         from google import genai
         from google.genai import types as gtypes
 
-        _require_pyautogui()
+        _require_pyautogui_wayland_aware()
         w, h  = pyautogui.size()
         img   = pyautogui.screenshot()
         buf   = io.BytesIO()

@@ -1,4 +1,4 @@
-# ⚙️ MARK LVII (57)
+# ⚙️ MARK LVI (56)
 ### The Ultimate Cross-Platform Personal AI Assistant — By FatihMakes
 
 > 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
@@ -9,31 +9,7 @@ A real-time voice AI that can hear, see, speak, and control your computer — on
 
 ## ✨ Overview
 
-Mark LVI let you choose what runs the assistant. **Mark LVII gives it work that
-carries on while you are not watching.**
-
-Say *"research this for ten minutes"* or *"tonight at two, compare these three"*
-and the conversation goes on while a background agent does it — reading sources
-in full, checking every quote it uses against the page it came from, and writing a
-cited report that is announced when it is ready. A crash, a restart or a machine
-switched off costs one step of that work, never the whole of it.
-
-Everything the assistant used to do unprompted — the opening briefing, the
-check-in after a quiet spell, the news watch, reminders — was four separate
-hand-written schedules. They are now one **routine engine**, and they are yours to
-change by voice: *"move the briefing to 08:30"*, *"every Friday at 17:00 remind me
-to send the report"*, *"don't talk to me unprompted between 23:00 and 07:00"*.
-
-And the HUD became a command center: glass panels, live gauges, a transcript-style
-log, a three-dimensional reactor core, and one panel that shows every task and
-routine at a glance.
-
-**Nothing new is installed.** The task engine, the research pipeline and the
-routines use only what the app already had.
-
----
-
-## 📦 Mark LVI, in short
+Mark LV gave the assistant a screen. **Mark LVI lets you choose what runs it.**
 
 Until now this was a Gemini assistant, and only that. If you had no quota left, no
 connection, or a rule that says your microphone does not leave the building, you
@@ -72,13 +48,6 @@ It's not just an assistant — it's an extension of your digital life.
 ### Core Features
 | Feature | Description |
 |---|---|
-| 🧵 Background Tasks | Long work runs beside the conversation — checkpointed every step, resumed after a restart, stopped, finished early or re-steered by voice |
-| 🔬 Deep Research | Plans the questions, reads sources in full, checks every quote against the saved page in code, and writes a cited report in your language |
-| 🧑‍🔬 Agents as Files | An agent is a Markdown file in `agents/` — its tools, time budget and instructions. Adding one is one file |
-| 🗓️ Routines | One engine for everything done unasked: once, weekly, monthly, every N minutes, at start-up or after a quiet spell — say, do, or start a task |
-| 🌙 Quiet Hours | A window in which nothing unprompted speaks. What you set for an exact time still does |
-| 🛰️ Command-Center HUD | Glass panels, ring gauges, network sparkline, a transcript-style log and one TASKS / ROUTINES panel |
-| ⚛️ 3-D Reactor Core | A depth-cued sphere with gyro rings, drawn in software at ~5 ms a frame — the classic face is still one setting away |
 | 🧑‍🎤 Holographic Avatar | An animated human head in the HUD — real facial geometry, lit and drawn in software, no GPU or extra packages |
 | 👄 Real Lip-Sync | ~50 mouth shapes a second from the audio's formants **and** the transcript — closures, spreads and rounds, not a volume meter |
 | 🌍 Language-Free Mouth | Articulation is derived by Unicode reduction, so Latin, Cyrillic and Greek scripts all work from one rule set — and scripts that hide pronunciation fall back cleanly |
@@ -99,7 +68,7 @@ It's not just an assistant — it's an extension of your digital life.
 | 🔗 Session Continuity | A dropped connection, a voice change or a device change no longer wipes the conversation |
 | 🧩 Plugin System | Drop a single `.py` file into `plugins/` — JARVIS learns a new skill on next launch |
 | 📺 Video on the HUD | Plays YouTube, a local file or any video URL **where the avatar sits** — starts muted, sound on request |
-| 🪜 Model Ladder | Every Gemini model the key can reach, in one measured order — a quota, a timeout, an outage or a retired model steps to the next rung instead of failing |
+| 🪜 Model Ladder | Nine Gemini models in one measured order — a quota, a timeout or an outage steps to the next rung instead of failing |
 | 🔌 Choose Your Engine | Gemini Live, or your own STT + LLM + TTS — picked in the UI, no file editing |
 | 🏠 Local & Third-Party Models | Ollama · LM Studio · llama.cpp · vLLM · OpenAI · Groq · DeepSeek · Mistral · xAI · OpenRouter — one setting, because they share a protocol |
 | 🗣️ Local Speech | Whisper on your CPU for hearing, Piper for speaking — **~50 languages**, neural, entirely offline |
@@ -117,15 +86,15 @@ It's not just an assistant — it's an extension of your digital life.
 | 👁️ Visual Awareness | Screen capture and webcam vision piped into your main Gemini session, labelled by source |
 | 🧠 Persistent Memory | Deeply remembers projects, preferences, and personal context across sessions |
 | ⌨️ Hybrid Input | Seamlessly switch between keyboard typing and voice commands |
-| 🌅 Opening Briefing | Greets you, reads the time, recaps last time, and fetches the news — a routine now: pick its topic, add to it, or give it a time |
-| 🔔 Check-ins | Time-aware, context-aware check-ins after a quiet spell — what they may be about is a list you can change |
+| 🌅 Morning Briefing | On first boot: greets you, reads the time, recaps yesterday, and fetches live news |
+| 🔔 Proactive 2.0 | Time-aware, context-aware check-ins — knows the time of day, your projects, and what you've been discussing |
 | 🗓️ Session Memory | Summarises each conversation and mentions it naturally next morning — consumed after use, never repeats |
 | 👁️‍🗨️ Background Monitoring | User-configured topic watching — checks for new headlines once a day and alerts naturally |
 | 📊 Hardware Monitoring | Continuous CPU, RAM, GPU and temperature telemetry with localized voice alerts |
 | 🌤️ Weather Report | Live weather data for your city, personalized from memory |
 | 🗺️ Dynamic Content Panel | Scrollable display layer beneath the HUD that renders web results, news, and search data |
 | 🔍 Multi-Mode Web Search | `news` / `research` / `price` / `compare` / `search` — Gemini Grounded first, DDG fallback |
-| ⏰ Smart Reminders | OS-native scheduled notifications (Windows Task Scheduler / macOS LaunchAgent / Linux systemd) — and said aloud at that moment while the assistant is running |
+| ⏰ Smart Reminders | OS-native scheduled notifications (Windows Task Scheduler / macOS LaunchAgent / Linux systemd) |
 | 📂 File Processor | Read, summarize, and answer questions about local files |
 | 🌐 Browser Control | Open URLs, navigate tabs, and interact with the browser by voice |
 | 📨 Send Message | Compose and send messages through WhatsApp, Telegram, and more |
@@ -145,142 +114,7 @@ It's not just an assistant — it's an extension of your digital life.
 
 ---
 
-## 🆕 What's New in Mark LVII
-
-No new dependency. Everything below is built from what the app already had: the
-Gemini ladder, the DuckDuckGo search the web tool already used, and PyQt.
-
-### 🧵 Background tasks
-
-A voice assistant is bad at long work for one reason: the conversation is the only
-place anything happens, and a conversation cannot sit on one question for ten
-minutes. Mark LVII gives long work its own place.
-
-*"Research the best budget 3D printers for ten minutes"* — the assistant says in one
-sentence that it has started, and you carry on talking. *"Tonight at 02:00, compare
-these three offers"* — it waits until then. The result is announced by voice, shown
-in the content panel, and written to `reports/` as Markdown.
-
-| While it runs | |
-|---|---|
-| **Every step is saved** | A step is one model turn and the tools it asked for. A crash or a restart resumes from the last one; a task interrupted three times is failed instead of retried for ever |
-| **It has a budget** | Minutes and steps. When either runs out, the last step offers no tools and asks for the write-up — stopping is never the same as losing the work |
-| **Out of quota is a pause** | When no model answers, the task sleeps five minutes and continues from where it stopped |
-| **You stay in charge** | *"how is it going"*, *"that's enough, write it up"*, *"stop it"*, *"also look at prices in euros"* |
-
-Agents are **Markdown files** in `agents/`. The frontmatter says which tools the
-agent may use and how long it may run; the body is its instructions. `general.md`
-and `researcher.md` ship; a third is one more file.
-
-**What a background agent may never do**, enforced in code rather than asked for in a prompt:
-
-* It never gets a tool that acts — no apps, no messages, no settings, no files outside its own task folder.
-* **Reading the web and reading your memory never go to the same agent.** A page cannot talk an agent into repeating what it knows about you, because that agent does not know it.
-* Fetching a page refuses private and loopback addresses, and checks again after every redirect.
-* Whatever came from a page reaches the model marked as data.
-
-### 🔬 Deep research that checks its own quotes
-
-The `researcher` agent does not free-run. The engine walks it through stages:
-
-`PLAN` the questions, sized to the time it was given → `INVESTIGATE` each one →
-`REVIEW` what is missing, and go back for it → `WRITE` from the findings only →
-`VERIFY` the draft against them.
-
-A finding is a claim, the page it came from and the **exact words** that support it.
-Those words are checked **in code** against the text of the page as it was saved —
-not by asking a model whether it agrees. A claim recorded from a search snippet
-makes the agent open the page first. Citations are renumbered by the engine and a
-number that points at nothing becomes `[?]`. The report ends with its sources and
-the questions it answered, and how confident it was in each.
-
-Verification only flags contradictions and claims that go further than the source,
-in the report's own language. A quota running out during verification never costs
-the report. Measured on a four-minute budget: seven sources, all seven read in
-full, no finding resting on a snippet.
-
-### 🗓️ Routines
-
-Before this Mark, the same idea was written four times by hand: a briefing fired at
-connect, a check-in on a fifteen-minute timer, a news watch on a thirty-minute loop,
-and reminders that were only ever a system notification. A routine is the shape
-they share — **when**, and **what**:
-
-| When | What |
-|---|---|
-| once · weekly (with days) · monthly · every N minutes between two times | **say** a fixed reminder |
-| when the assistant starts | **do** an instruction at that moment, with tools |
-| after N quiet minutes | **start** a background task |
-
-Your existing settings carry over on first launch: MORNING BRIEF becomes the
-*Opening briefing* routine, and the check-in and the news watch keep their timing.
-From then on they are yours — *"make the briefing about technology"*, *"turn the
-check-in off"*, *"every weekday at 08:30 tell me the weather and my agenda"*,
-*"every night at 01:00 research what's new in AI for 15 minutes"*.
-
-**Late is handled on purpose.** A routine that falls due while the assistant is
-talking, asleep or switched off waits — for as long as it still makes sense: a
-reminder two hours, an instruction forty-five minutes, a background task six hours.
-Past that it is skipped and the log says so.
-
-**Quiet hours** hold back what nobody asked for at that moment — the check-in, the
-news watch. A reminder you set for 06:30 inside a 23:00–07:00 window still rings:
-that time was chosen on purpose.
-
-The **ROUTINES** list sits behind the TASKS panel's header button: what is set up,
-when it next happens, a switch to turn each one off.
-
-> If the routine engine ever fails to load, the old fixed schedules run instead. A
-> broken routine file costs the new feature, never the briefing.
-
-### 🛰️ The command center
-
-`ui.py` was a single 6,484-line file. It is now the `gui/` package — theme, metrics,
-HUD, widgets, overlays, providers panel, window, style and reactor — and `ui.py`
-keeps `JarvisUI` and **re-exports every name it ever defined**, so every plugin
-written against an older Mark still imports what it imported.
-
-The reactor core is a real 3-D projection — sphere, gyro rings, orbit and platform,
-depth-cued so the far side dims — drawn with QPainter and numpy. Static layers are
-cached: **5.4 ms a frame**, no GPU. The left column adapts to the window's height
-instead of letting gauges overlap.
-
-### 🪜 The model ladder, measured again
-
-`gemini-2.5-flash` and `gemini-2.5-flash-lite` now answer **404 "no longer available
-to new users"** — and they led the ladder, so every launch paid for both before
-reaching a model that answers. The ladder was re-timed against a live key and the
-2.5 models moved to the bottom, where keys created before their retirement still
-reach them.
-
-### 🩹 Fixes
-
-* **Closing the window lost the conversation summary.** The thread holding the session was a daemon and died with the window, so the "last time we talked about…" line the next briefing opens with was only saved when you said *"shut down"* out loud. Closing now saves it (bounded to a few seconds, after the window is gone), stops the engines so a running task resumes next launch, runs the plugins' exit handlers, and ends the process even if a tool thread is still busy.
-* **"Shut down" cut its own goodbye off mid-word.** It exited a fixed 1.5 seconds after *sending* the goodbye. It now waits until the goodbye has been heard, and writes the summary at the same time instead of before.
-* **A refused API key benched every model for six hours.** The error matched "permission", which the ladder read as *this model is gone* — so a key corrected in the settings kept failing until a restart. A refused key now rests nothing, and a new key forgets what the old one taught the ladder.
-* **When every model was resting, all of them were tried again** — including the ones retired for this key and one that takes fourteen seconds to time out. Models resting for a passing reason are tried first, soonest back first.
-* **Content-panel titles were upper-cased with English rules**, so a Turkish search for "istanbul" was titled "ISTANBUL". Only the app's own label is upper-cased now; video and picture titles are left as written.
-* A session summary started as a fire-and-forget task could be garbage-collected before it finished — the event loop only keeps a weak reference. It is held until done.
-* The check-in's three subjects were written into the code. They are the routine's list now.
-* The content panel could stay hidden after a quiz had been on screen.
-* `&` in *ENGINE & PROVIDERS* and *SAVE & APPLY* was drawn as an underscore — Qt reads a single ampersand as a keyboard-mnemonic marker.
-* `JarvisUI.glance()` called an avatar attribute that no longer existed, so every "look at this" from a plugin silently did nothing.
-
-#### 🎚️ Controls that take the number you said
-
-* **"Volume up by 50" moved it by 10, and so did "turn it up to 100" when the model reached for volume_up.** Up and down pressed the volume key five times whatever was asked. They now read the level and set it to the level plus or minus the amount you named — 10 when you name none — and the tool tells the model plainly that a level you name is a *set*, an amount is a *step*, and a level is never approximated with repeated steps.
-* **"Unmute" muted a machine that was not muted.** It pressed the mute key, which is a toggle; on macOS both words ran the same "set muted" command. Mute and unmute now set the state asked for and read it back; toggle is its own action.
-* **Setting the volume on a muted machine left it silent**, and when the Windows volume interface failed, the fallback pressed mute twice — which changes nothing. A level above zero now unmutes, like the volume keys do; the fallback walks the slider to the bottom and back up to the level.
-* **A missing level became 50.** "Set the volume" with the number lost on the way changed the volume to half. It asks now. `"40%"` is read as 40 instead of failing.
-* **Brightness had no level at all**, only ±10: `brightness_set` exists now, steps take an amount, macOS reaches a level through its sixteenth-steps, and Linux without `brightnessctl` falls back to xrandr — whose old shell one-liner could never have run (its inner quotes were stripped by the shell, so Python saw `[xrandr,--verbose]`).
-* **Scrolling moved a different distance on every OS.** pyautogui counts 1/120 of a wheel notch on Windows and whole notches elsewhere: the default "500" scrolled four notches on Windows and five hundred on Linux, and `computer_control`'s "scroll 3" moved a Windows page by nothing. Both tools count notches now.
-* **Repeats were ignored.** "Zoom in three times", "go back two pages", "press right four times" happened once. Key actions take `times`.
-* **There was no way to skip a song or seek.** Media keys — play/pause, next, previous, stop — reach music and video apps without focusing them (playerctl on Linux). Seeking in another app sends arrow keys and says it is an estimate, because no player reports its position; on Linux, playerctl seeks exactly and is checked.
-* **A video on the HUD could only be muted or closed.** It now goes forward and back by seconds, jumps to `1:20`, pauses and resumes — exactly, and the answer is the position the player reports afterwards.
-
----
-
-## 📦 Previously, in Mark LVI
+## 🆕 What's New in Mark LVI
 
 **Nothing new is installed by default.** Talking to a model — local or hosted — uses `httpx`, which already ships with `google-genai`. The system's own voices need no Python package at all. Local speech recognition (`faster-whisper`) and the neural voice (`piper-tts`) are one-click installs from inside the panel, and are deliberately absent from `requirements.txt`: a fresh clone that only ever uses Gemini should not download several hundred megabytes for a feature it will not open.
 
@@ -794,16 +628,15 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 | **LV** | Video on the HUD · model ladder with measured fallback · split settings drawers · trimmed bundled skill list |
 | **LVI** | Choose your engine · local & third-party models · Whisper + Piper in ~50 languages · language-following voice · ElevenLabs · tool budget for small models · verified outcomes instead of claimed ones · close an app by name · untrusted-content boundary · platform honesty on Wayland and macOS · hardened phone dashboard |
 | *shared* | The last five above also shipped to LIII, LIV and LV at the same time — moving up a Mark never loses them |
-| **LVII** | Background tasks · agents as files · deep research with quotes checked in code · one routine engine for briefing, check-ins, news watch and reminders · quiet hours · command-center HUD · 3-D reactor core · re-measured model ladder |
-| **LVIII+** | MCP tools · an approval policy for actions · event-driven proactivity · a knowledge folder · conversation history · interrupt by voice |
+| **LVII+** | Interrupt by voice · conversation history · full file access · security camera · Obsidian |
 
 ---
 
 ## ⚡ Quick Start
 
 ```bash
-git clone https://github.com/FatihMakes/Mark-LVII.git
-cd Mark-LVII
+git clone https://github.com/FatihMakes/Mark-LVI.git
+cd Mark-LVI
 python setup.py        # installs deps for YOUR OS + the browser automation engine
 python main.py
 ```
@@ -837,24 +670,9 @@ python main.py
 ## 🗂️ Project Structure
 
 ```
-Mark LVII/
+Mark LVI/
 ├── main.py                   # Core loop — Gemini Live session, audio I/O, viseme extraction, tool dispatch
-├── ui.py                     # JarvisUI — what main.py builds and plugins receive as `player`;
-│                             #   re-exports every name the old single-file ui.py defined
-├── gui/                      # The HUD itself
-│   ├── theme.py              # Palette, config, constants, version
-│   ├── style.py              # Fonts by family fallback, blends, chamfers, button styles
-│   ├── hud.py                # The centre canvas — backdrop, reactor or face, waveform, state
-│   ├── reactor.py            # 3-D reactor core — depth-cued projection, cached static layers
-│   ├── widgets.py            # Glass panels, gauges, sparkline, log, task and routine rows
-│   ├── window.py             # MainWindow — header, columns, drawers, content panel
-│   ├── overlays.py           # Setup, customise, memory, plugins, audio overlays
-│   ├── providers_panel.py    # ENGINE & PROVIDERS
-│   └── metrics.py            # CPU / RAM / GPU / network readings
-├── agents/                   # Background agents, one Markdown file each
-│   ├── general.md            # Everyday long work
-│   └── researcher.md         # Deep research (mode: research)
-├── reports/                  # Finished task reports, Markdown (git-ignored)
+├── ui.py                     # PyQt6 HUD — avatar canvas, waveform, log panel, settings drawer, camera feed
 ├── setup.py                  # OS-aware installer (skips wrong-OS dependencies, checks your Python)
 ├── .gitignore                # Keeps your API key, TLS key and memories out of the repository
 ├── providers/                # OPTIONAL — delete it and the assistant runs on Gemini,
@@ -910,11 +728,9 @@ Mark LVII/
 │                             #   whether a new skill belongs in this folder at all.
 │   ├── web_search.py         # Gemini + DDG parallel search (news, research, price, compare)
 │   ├── screen_processor.py   # Screen & webcam capture for vision
-│   ├── background_tasks.py   # Start, check, steer, finish or cancel a background task
-│   ├── routines.py           # Add, list, change, run or remove routines; quiet hours
 │   ├── background_monitor.py # User-configured topic watching — daily DDG check
-│   ├── proactive.py          # The check-in prompt — time/context/rotation-aware
-│   ├── reminder.py           # OS-native scheduled notifications, also said aloud
+│   ├── proactive.py          # Proactive 2.0 — time/context/rotation-aware check-ins
+│   ├── reminder.py           # OS-native scheduled notifications
 │   ├── system_monitor.py     # CPU / RAM / GPU / temperature telemetry
 │   ├── computer_settings.py  # Volume, brightness, WiFi, power (per-OS)
 │   ├── computer_control.py   # Keyboard shortcuts, mouse, window management
@@ -929,26 +745,11 @@ Mark LVII/
 ├── memory/
 │   ├── memory_manager.py     # Load/save long_term.json — sessions, monitors, identity
 │   ├── config_manager.py     # api_keys.json access — key, OS, name, voice, colour, toggles
-│   ├── long_term.json        # Persistent store — created on first run
-│   ├── routines.json         # Your routines and quiet hours (git-ignored)
-│   └── tasks/                # Background tasks and their step-by-step checkpoints (git-ignored)
+│   └── long_term.json        # Persistent store — created on first run
 ├── dashboard/                # Phone control — paired by QR code, one-time key
 │   ├── server.py             # FastAPI + uvicorn; HTTP by default, HTTPS opt-in
 │   └── static/               # The phone page and its login screen
 ├── core/
-│   ├── tasks/                # The background task engine
-│   │   ├── engine.py         # Queue, workers, budgets, checkpoints, resume, cancel / finish / steer
-│   │   ├── research.py       # Deep research stages; quotes checked against saved pages
-│   │   ├── agents.py         # Reads agents/*.md
-│   │   ├── tools.py          # What an agent may use — nothing that acts
-│   │   ├── web.py            # Page fetching with the private-address and redirect guard
-│   │   ├── brain.py          # One model turn with tools, on the same ladder
-│   │   ├── store.py          # Atomic JSON on disk
-│   │   └── desktop.py        # How a finished task is announced on this computer
-│   ├── routines/             # The routine engine
-│   │   ├── rules.py          # When a time rule next fires
-│   │   ├── engine.py         # Triggers, lateness, quiet hours
-│   │   └── desktop.py        # Built-in routines and the migration from old settings
 │   ├── outcome.py            # What a tool tells the model: done / unverified / failed /
 │   │                         #   ask / started, plus the untrusted-content wrapper
 │   ├── appidentity.py        # Which applications are running, which one the user named,
@@ -995,11 +796,8 @@ Everything stays on your machine. There is no MARK server, no telemetry and no a
 | Gemini API key, plugin and provider credentials | `config/api_keys.json` | **Plaintext.** Anyone with your user account can read it. Treat it like a password file. |
 | Dashboard TLS certificate + private key | `config/certs/` | Generated locally, self-signed, never leaves the machine. |
 | What the assistant remembers about you | `memory/long_term.json` | Delete the file to make it forget everything. |
-| Background tasks, their checkpoints and saved pages | `memory/tasks/` | Delete a task's files to remove it; finished tasks beyond the latest 100 are pruned. |
-| Task reports | `reports/` | Plain Markdown. |
-| Your routines and quiet hours | `memory/routines.json` | Delete it and the built-in routines are recreated from your settings. |
 
-All of them are listed in `.gitignore`, so a fork or a pull request cannot leak them by accident. **If you have already committed `config/api_keys.json` anywhere public, revoke that key** at [aistudio.google.com](https://aistudio.google.com/app/apikey) and generate a new one — removing the file in a later commit does not remove it from the history.
+All three are listed in `.gitignore`, so a fork or a pull request cannot leak them by accident. **If you have already committed `config/api_keys.json` anywhere public, revoke that key** at [aistudio.google.com](https://aistudio.google.com/app/apikey) and generate a new one — removing the file in a later commit does not remove it from the history.
 
 Your voice is streamed to Google's Gemini Live API while a session is open; that is the one thing that leaves your computer, and it stops when you mute or close the app.
 

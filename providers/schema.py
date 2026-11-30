@@ -97,6 +97,90 @@ CORE_TOOLS: tuple[str, ...] = (
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+#  Intent routing — send only the relevant tools per request
+#
+#  A small model cannot hold 26 tool declarations. Instead of always sending
+#  the same budgeted subset, this matches keywords in the user's query to tool
+#  categories and sends only the 6-10 tools that are actually relevant, plus
+#  the always-on essentials (memory, system status). All 26 tools stay usable
+#  — they just wait their turn until the user's words summon them.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Keywords that summon each tool. Match any → tool is included for this turn.
+_INTENT_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "browser_control":  ("browser", "website", "web page", "open url", "navigate", "google", "search the web", "go to"),
+    "web_search":       ("search", "look up", "find", "what is", "who is", "when did", "current", "news", "price"),
+    "file_controller":  ("file", "folder", "document", "read file", "write file", "create file", "delete file", "move file", "copy file"),
+    "file_processor":   ("summarise", "summarize", "read this file", "answer about", "document", "pdf", "txt file"),
+    "open_app":         ("open", "launch", "start", "run app", "calculator", "notepad", "spotify", "vlc", "application"),
+    "computer_control": ("click", "type", "type ", "hotkey", "screenshot", "capture", "press key", "close app", "close window"),
+    "computer_settings":("volume", "brightness", "wifi", "wi-fi", "network setting", "power", "sleep", "shutdown", "restart"),
+    "screen_process":   ("screen", "capture", "what is on screen", "read screen", "screenshot", "see my screen"),
+    "web_search":       ("weather", "time in", "stock", "exchange rate"),
+    "save_memory":      ("remember", "save this", "don't forget", "note that", "my name is", "i am"),
+    "recall_memory":    ("what do you remember", "what is my", "do you know", "recall", "my preferences", "my project"),
+    "system_assistant": ("cpu", "ram", "memory", "temperature", "hot", "fan", "battery", "storage", "disk", "process", "system status", "how is my computer"),
+    "system_command":   ("run command", "terminal", "bash", "shell", "ls ", "ps ", "df ", "sudo ", "apt "),
+    "computer_settings":("toggle_wifi", "restart", "shutdown"),
+    "video_player":     ("play video", "youtube", "watch", "movie", "video"),
+    "reminder":         ("remind me", "reminder", "set a timer", "alarm", "wake me up"),
+    "weather_report":   ("weather", "temperature outside", "forecast", "rain"),
+    "code_helper":      ("code", "program", "script", "python", "javascript", "debug", "function"),
+    "game_updater":     ("steam", "epic", "game", "install game", "update game"),
+    "desktop_control":  ("wallpaper", "desktop", "tidy"),
+    "weather_report":   ("weather",),
+    "youtube_video":    ("youtube", "play video", "video"),
+    "flight_finder":    ("flight", "fly to", "airfare", "plane ticket"),
+}
+
+# Always included regardless of intent — the model needs these every turn.
+_ALWAYS_ON: tuple[str, ...] = ("save_memory", "recall_memory", "system_assistant")
+
+# Default fallback when no keywords match at all — the most general tools.
+_DEFAULT_FALLBACK: tuple[str, ...] = (
+    "open_app", "file_controller", "browser_control", "web_search",
+    "system_assistant", "save_memory", "recall_memory",
+)
+
+
+def intent_route(query: str, all_decls: list[dict],
+                 max_tools: int = 10) -> list[dict]:
+    """Return only the tools relevant to `query`, plus the always-on essentials.
+
+    Matches lowercase keywords against the query. If nothing matches, falls
+    back to a small general-purpose set. Capped at `max_tools` so a small
+    model never drowns.
+    """
+    q = query.lower()
+    wanted: set[str] = set(_ALWAYS_ON)
+
+    for name, keywords in _INTENT_KEYWORDS.items():
+        if any(kw in q for kw in keywords):
+            wanted.add(name)
+
+    if len(wanted) == len(_ALWAYS_ON):
+        # Nothing matched — use the default fallback set.
+        wanted.update(_DEFAULT_FALLBACK)
+
+    # Build result: always-on first, then intent-matched, in original order.
+    wanted_list = [n for n in _ALWAYS_ON if n in wanted] + \
+                  [n for n in wanted if n not in _ALWAYS_ON]
+
+    decl_by_name = {}
+    for d in all_decls:
+        nm = d.get("name", "") if isinstance(d, dict) else getattr(d, "name", "")
+        if nm:
+            decl_by_name[nm] = d
+
+    result = []
+    for nm in wanted_list:
+        if nm in decl_by_name and len(result) < max_tools:
+            result.append(decl_by_name[nm])
+
+    return result
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 #  Schema conversion
 # ─────────────────────────────────────────────────────────────────────────────
 def _json_schema(node: Any) -> Any:

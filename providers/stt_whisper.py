@@ -82,7 +82,8 @@ class WhisperSTT:
         self.backend = (cfg.get("backend") or "local").strip().lower()
         self.model_name = (cfg.get("model") or DEFAULT_MODEL).strip()
         self.device = (cfg.get("device") or "cpu").strip().lower()
-        self.language = (cfg.get("language") or "").strip()
+        self.language = (cfg.get("language") or "en").strip()
+        self._language_pinned = bool(cfg.get("language"))
         self.base_url = (cfg.get("base_url") or "").strip()
         self.api_key = (cfg.get("api_key") or "").strip()
         self.download_root = (cfg.get("download_root") or "").strip() or None
@@ -138,9 +139,8 @@ class WhisperSTT:
         segments, info = self._model.transcribe(
             samples,
             language=self.language or None,     # None = detect it
-            beam_size=1,          # greedy: a voice command is short and beam
-                                  # search costs multiples of the time for an
-                                  # accuracy gain that does not show up here
+            beam_size=5,          # better accuracy for short voice commands
+                                  # at a modest speed cost
             vad_filter=True,      # drops the silence a push-to-talk release
                                   # leaves at both ends, which Whisper otherwise
                                   # fills with an invented sentence
@@ -181,10 +181,11 @@ class WhisperSTT:
     def _accept_language(self, code: str, confidence: float, text: str) -> None:
         """Update the language the voice follows — only on real evidence.
 
-        The FIRST detection is always taken, whatever it scores: at the start of
-        a session there is nothing to keep, and refusing to choose would leave
-        the assistant with no language at all.
+        If the language is pinned (explicitly configured), never override it
+        based on Whisper's per-utterance guess.
         """
+        if self._language_pinned:
+            return
         code = code.strip().lower()
         if not code:
             return
@@ -246,7 +247,11 @@ class WhisperSTT:
         await self._ensure_model(log)
         samples = audio.to_float32(
             audio.resample(pcm, sample_rate, 16_000))    # Whisper is a 16 kHz model
-        return await asyncio.to_thread(self._transcribe_blocking, samples)
+        text = await asyncio.to_thread(self._transcribe_blocking, samples)
+        if log:
+            log(f"STT: heard=\"{text}\" detected_lang={self.detected_language} "
+                f"model={self.model_name} lang={self.language}")
+        return text
 
     async def warmup(self, log=None) -> None:
         """Load the model AND run one throwaway recognition, before the user

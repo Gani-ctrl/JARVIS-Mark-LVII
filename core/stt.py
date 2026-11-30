@@ -52,19 +52,49 @@ class WhisperSTT:
         self._language = None if (not language or language.strip().lower() == "auto") else language.strip().lower()
         print(f"[STT] Whisper '{model_name}' ready ({device})")
 
-    def transcribe(self, audio: np.ndarray) -> str:
-        """Transcribe a float32 mono 16 kHz numpy array. Returns transcript string."""
+    def transcribe(self, audio: np.ndarray, sample_rate: int = 16000,
+                   language: str = "") -> str:
+        """Transcribe a float32 mono numpy array. Returns transcript string.
+
+        Resamples to 16 kHz first if `sample_rate` differs, because
+        faster-whisper expects 16 kHz audio. `language` overrides the
+        instance language for this call ("" or "auto" = detect).
+        """
+        try:
+            import scipy.signal as _sig
+            if sample_rate != 16000:
+                n = int(len(audio) * 16000 / sample_rate)
+                audio = _sig.resample(audio, n).astype(np.float32)
+        except Exception:
+            # scipy unavailable — pass audio as-is and hope for the best.
+            pass
+
+        lang = language or self._language
         try:
             segments, _ = self._model.transcribe(
                 audio,
-                language=self._language,
+                language=lang,
                 beam_size=1,                       # greedy — 2-3x faster
                 best_of=1,
                 condition_on_previous_text=False,  # no hallucinations, faster
                 vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 300},
             )
-            return " ".join(s.text for s in segments).strip()
+            text = " ".join(s.text for s in segments).strip()
+            # If VAD filtered out everything (common on quiet or far-field mic),
+            # retry once without the VAD filter so silence isn't mistaken for
+            # "nothing was said".
+            if not text:
+                segments2, _ = self._model.transcribe(
+                    audio,
+                    language=lang,
+                    beam_size=1,
+                    best_of=1,
+                    condition_on_previous_text=False,
+                    vad_filter=False,
+                )
+                text = " ".join(s.text for s in segments2).strip()
+            return text
         except Exception as e:
             print(f"[STT] Transcription error: {e}")
             raise

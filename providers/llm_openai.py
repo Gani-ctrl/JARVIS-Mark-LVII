@@ -30,8 +30,6 @@ WHAT IS DELIBERATELY NOT HERE
 from __future__ import annotations
 
 import json
-import time
-import contextlib
 from importlib.util import find_spec
 from typing import Any, AsyncIterator, Optional
 
@@ -47,11 +45,6 @@ from .base import DEFAULT_CAPS, Field, FunctionCall
 # resolver before falling back. macOS and most Linux distributions happen to
 # order it the other way, which is exactly why it gets shipped broken — it works
 # on the developer's machine.
-# Spare Gemini models, fastest first, for when the chosen one is out of quota.
-_GEMINI_SPARES = ("gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview",
-                  "gemini-flash-lite-latest")
-_gemini_rest: dict[str, float] = {}     # model -> monotonic time it may be tried again
-
 PRESETS: dict[str, str] = {
     "Ollama":               "http://127.0.0.1:11434/v1",
     "LM Studio":            "http://127.0.0.1:1234/v1",
@@ -66,8 +59,6 @@ PRESETS: dict[str, str] = {
     "OpenRouter":           "https://openrouter.ai/api/v1",
     "Together":             "https://api.together.xyz/v1",
     "Cerebras":             "https://api.cerebras.ai/v1",
-    "MiniMax":              "https://api.minimax.io/v1",
-    "Google Gemini":        "https://generativelanguage.googleapis.com/v1beta/openai",
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -108,61 +99,46 @@ PRESETS: dict[str, str] = {
 # gain. Anybody can change or clear it under MORE.
 _LOCAL_BUDGET = {"max_tools": "14", "max_tool_chars": "12000"}
 
-# What every entry resets when it is picked. All of these share ONE stored
-# config, so without it the model name from the last service carried over —
-# "qwen3:8b" sent to OpenAI is a 404 — and Ollama's tool budget followed the
-# user to a cloud model that has no use for it.
-_LOCAL = {"model": "", **_LOCAL_BUDGET}
-_CLOUD = {"model": "", "max_tools": "", "max_tool_chars": ""}
-
 CATALOG = (
     {"id": "ollama",     "label": "Ollama",
      "note": "on this computer · free", "local": True,
-     "values": {"base_url": PRESETS["Ollama"], **_LOCAL}},
+     "values": {"base_url": PRESETS["Ollama"], **_LOCAL_BUDGET}},
     {"id": "lmstudio",   "label": "LM Studio",
      "note": "on this computer · free", "local": True,
-     "values": {"base_url": PRESETS["LM Studio"], **_LOCAL}},
+     "values": {"base_url": PRESETS["LM Studio"], **_LOCAL_BUDGET}},
     {"id": "llamacpp",   "label": "llama.cpp",
      "note": "on this computer · free", "local": True,
-     "values": {"base_url": PRESETS["llama.cpp server"], **_LOCAL}},
+     "values": {"base_url": PRESETS["llama.cpp server"], **_LOCAL_BUDGET}},
     {"id": "vllm",       "label": "vLLM",
      "note": "on this computer · free", "local": True,
-     "values": {"base_url": PRESETS["vLLM"], **_LOCAL}},
+     "values": {"base_url": PRESETS["vLLM"], **_LOCAL_BUDGET}},
     {"id": "jan",        "label": "Jan",
      "note": "on this computer · free", "local": True,
-     "values": {"base_url": PRESETS["Jan"], **_LOCAL}},
-    {"id": "gemini",     "label": "Google Gemini",
-     "note": "cloud · leave the key empty to use your Gemini key", "local": False,
-     "values": {"base_url": PRESETS["Google Gemini"], **_CLOUD,
-                "model": "gemini-3.5-flash"}},
-    {"id": "minimax",    "label": "MiniMax",
-     "note": "cloud · needs a key", "local": False,
-     "values": {"base_url": PRESETS["MiniMax"], **_CLOUD,
-                "model": "MiniMax-M3.1-Flash"}},
+     "values": {"base_url": PRESETS["Jan"], **_LOCAL_BUDGET}},
     {"id": "groq",       "label": "Groq",
      "note": "cloud · very fast · free tier", "local": False,
-     "values": {"base_url": PRESETS["Groq"], **_CLOUD}},
+     "values": {"base_url": PRESETS["Groq"]}},
     {"id": "openai",     "label": "OpenAI",
      "note": "cloud · needs a key", "local": False,
-     "values": {"base_url": PRESETS["OpenAI"], **_CLOUD}},
+     "values": {"base_url": PRESETS["OpenAI"]}},
     {"id": "deepseek",   "label": "DeepSeek",
      "note": "cloud · needs a key", "local": False,
-     "values": {"base_url": PRESETS["DeepSeek"], **_CLOUD}},
+     "values": {"base_url": PRESETS["DeepSeek"]}},
     {"id": "mistral",    "label": "Mistral",
      "note": "cloud · needs a key", "local": False,
-     "values": {"base_url": PRESETS["Mistral"], **_CLOUD}},
+     "values": {"base_url": PRESETS["Mistral"]}},
     {"id": "xai",        "label": "xAI (Grok)",
      "note": "cloud · needs a key", "local": False,
-     "values": {"base_url": PRESETS["xAI"], **_CLOUD}},
+     "values": {"base_url": PRESETS["xAI"]}},
     {"id": "openrouter", "label": "OpenRouter",
      "note": "cloud · many models behind one key", "local": False,
-     "values": {"base_url": PRESETS["OpenRouter"], **_CLOUD}},
+     "values": {"base_url": PRESETS["OpenRouter"]}},
     {"id": "together",   "label": "Together",
      "note": "cloud · needs a key", "local": False,
-     "values": {"base_url": PRESETS["Together"], **_CLOUD}},
+     "values": {"base_url": PRESETS["Together"]}},
     {"id": "cerebras",   "label": "Cerebras",
      "note": "cloud · needs a key", "local": False,
-     "values": {"base_url": PRESETS["Cerebras"], **_CLOUD}},
+     "values": {"base_url": PRESETS["Cerebras"]}},
     {"id": "custom",     "label": "Something else",
      "note": "type the address yourself", "local": None,
      "values": {}},
@@ -360,16 +336,14 @@ class OpenAICompatLLM:
         self.base = _normalise(cfg.get("base_url") or "")
         self.model = (cfg.get("model") or "").strip()
         self.key = (cfg.get("api_key") or "").strip()
-        if not self.key and "generativelanguage.googleapis.com" in self.base:
-            # The Gemini entry needs no second key: the one Gemini Live already
-            # uses is the natural choice, and a different key pasted here is how
-            # a free-tier project ends up behind a paid one (20 requests a day).
-            try:
-                from memory.config_manager import get_gemini_key
-                self.key = (get_gemini_key() or "").strip()
-            except Exception:
-                pass
         self.timeout = float(cfg.get("timeout") or 60.0)
+        self.think = bool(cfg.get("think", True))
+
+        # Ollama native endpoint (no /v1) — needed to control `think` mode,
+        # which the OpenAI-compatible /v1/chat/completions ignores.
+        self._ollama_native = ""
+        if _is_own_hardware(self.base) and "11434" in self.base:
+            self._ollama_native = self.base.replace("/v1", "") + "/api/chat"
 
         # A budget on a model running on your own hardware, unless the user
         # chose one themselves.
@@ -430,18 +404,10 @@ class OpenAICompatLLM:
             body["tool_choice"] = "auto"
         if temperature is not None:
             body["temperature"] = temperature
-        if "generativelanguage.googleapis.com" in self.base and "flash" in self.model:
-            # Gemini 3 Flash models think before every answer unless told not
-            # to, which is most of their wait in a spoken turn. Measured
-            # 2026-11-04: 3.5-flash first word ~2.4 s -> ~1.6 s at "low";
-            # the Lite models answer as well with no thinking at all.
-            body["reasoning_effort"] = "none" if "lite" in self.model else "low"
-        if "minimax" in self.base:
-            # MiniMax's M2 models put their thinking inline as <think>…</think>
-            # unless asked not to. The pipeline filters that out of speech, but
-            # `complete()` feeds background requests that have no such filter —
-            # so it is moved out of the answer at the source.
-            body["reasoning_split"] = True
+        # Ollama native /api/chat honours top-level `think`; /v1/chat/completions
+        # does not. Only add it when we will hit the native endpoint.
+        if self._ollama_native and not self.think:
+            body["think"] = False
         return body
 
     # -- one-shot, synchronous: this is what core/gemini.py's ladder uses ----
@@ -451,6 +417,10 @@ class OpenAICompatLLM:
         """Text and any tool calls. Raises on failure so the ladder can read the
         error, classify it and rest this rung exactly as it rests a Gemini one."""
         try:
+            if self._ollama_native:
+                return self._complete_ollama_native(messages, tools,
+                                                    timeout or self.timeout,
+                                                    temperature)
             with self._httpx.Client(timeout=timeout or self.timeout,
                                     trust_env=self._trust_env) as cl:
                 r = cl.post(f"{self.base}/chat/completions",
@@ -470,6 +440,72 @@ class OpenAICompatLLM:
                   enumerate(msg.get("tool_calls") or [])])
         return text, buf.drain()
 
+    # -- Ollama native /api/chat (used when `think` must be controlled) -------
+    def _ollama_payload(self, messages: list[dict], tools: list[dict] | None,
+                        stream: bool, temperature: float | None) -> dict:
+        """Native Ollama request body. Top-level `think` is supported here."""
+        body: dict[str, Any] = {"model": self.model, "messages": messages,
+                                "stream": stream,
+                                "keep_alive": -1,
+                                "options": {"num_gpu": 99}}
+        if not self.think:
+            body["think"] = False
+        if tools and self.caps["tools"]:
+            body["tools"] = tools
+        if temperature is not None:
+            body["options"]["temperature"] = temperature
+        return body
+
+    def _complete_ollama_native(self, messages: list[dict],
+                                tools: list[dict] | None, timeout: float,
+                                temperature: float | None) -> tuple[str, list[FunctionCall]]:
+        with self._httpx.Client(timeout=timeout, trust_env=self._trust_env) as cl:
+            r = cl.post(self._ollama_native,
+                        headers=self._headers(),
+                        json=self._ollama_payload(messages, tools, False, temperature))
+            if r.status_code >= 400:
+                raise RuntimeError(f"{r.status_code} {_terse(r.text)}")
+            data = r.json()
+        msg = data.get("message") or {}
+        text = msg.get("content") or ""
+        buf = _ToolCallBuffer()
+        buf.feed([{"index": i, **tc} for i, tc in
+                  enumerate(msg.get("tool_calls") or [])])
+        return text, buf.drain()
+
+    async def _chat_ollama_native(self, messages: list[dict],
+                                  tools: list[dict] | None,
+                                  temperature: float | None):
+        """Stream native Ollama /api/chat, yielding pipeline-shaped events."""
+        async with self._httpx.AsyncClient(timeout=self.timeout,
+                                           trust_env=self._trust_env) as cl:
+            async with cl.stream("POST", self._ollama_native,
+                                 headers=self._headers(),
+                                 json=self._ollama_payload(messages, tools, True,
+                                                           temperature)) as r:
+                if r.status_code >= 400:
+                    detail = _terse((await r.aread()).decode("utf-8", "replace"))
+                    raise RuntimeError(f"{r.status_code} {detail}")
+                tool_buf = _ToolCallBuffer()
+                async for line in r.aiter_lines():
+                    if not line:
+                        continue
+                    try:
+                        chunk = json.loads(line)
+                    except Exception:
+                        continue
+                    msg = chunk.get("message") or {}
+                    if msg.get("content"):
+                        yield {"text": msg["content"]}
+                    if msg.get("tool_calls"):
+                        tool_buf.feed([{"index": i, **tc}
+                                       for i, tc in enumerate(msg["tool_calls"])])
+                    if chunk.get("done"):
+                        break
+                calls = tool_buf.drain()
+                if calls:
+                    yield {"tool_calls": calls}
+
     # -- streaming, async: this is what the pipeline engine will use ---------
     async def chat(self, messages: list[dict], tools: list[dict] | None = None,
                    *, stream: bool = True,
@@ -478,6 +514,11 @@ class OpenAICompatLLM:
         the end. Streaming is what lets speech start before the sentence is
         finished; a server that cannot stream still works, it just answers all
         at once."""
+        if self._ollama_native:
+            async for ev in self._chat_ollama_native(messages, tools, temperature):
+                yield ev
+            return
+
         body = self._body(messages, tools, stream, temperature)
 
         # Not wrapped with the address here: the streaming path is only used by
@@ -502,7 +543,11 @@ class OpenAICompatLLM:
                 return
 
             buf = _ToolCallBuffer()
-            async with self._open_stream(cl, body) as r:
+            async with cl.stream("POST", f"{self.base}/chat/completions",
+                                 headers=self._headers(), json=body) as r:
+                if r.status_code >= 400:
+                    detail = _terse((await r.aread()).decode("utf-8", "replace"))
+                    raise RuntimeError(f"{r.status_code} {detail}")
                 async for line in r.aiter_lines():
                     if not line or not line.startswith("data:"):
                         continue
@@ -524,41 +569,6 @@ class OpenAICompatLLM:
             calls = buf.drain()
             if calls:
                 yield {"tool_calls": calls}
-
-    def _gemini_order(self) -> list[str]:
-        """The chosen model first, then spares, skipping any resting one.
-
-        Google counts Gemini quotas per model: on a free-tier project the
-        chosen Flash allows 5 requests a minute, and a spoken conversation
-        passes that in one minute. A 429 or 503 on one model says nothing
-        about the next, so the turn moves on instead of failing."""
-        now = time.monotonic()
-        order = [self.model] + [m for m in _GEMINI_SPARES if m != self.model]
-        awake = [m for m in order if _gemini_rest.get(m, 0) <= now]
-        return awake or order
-
-    @contextlib.asynccontextmanager
-    async def _open_stream(self, cl, body: dict):
-        """POST the streaming request; on Gemini, step past a model that is
-        out of quota or overloaded before anything has been said."""
-        gemini = "generativelanguage.googleapis.com" in self.base
-        models = self._gemini_order() if gemini else [body.get("model")]
-        last = ""
-        for model in models:
-            req = dict(body, model=model)
-            if gemini and "flash" in model:
-                req["reasoning_effort"] = "none" if "lite" in model else "low"
-            async with cl.stream("POST", f"{self.base}/chat/completions",
-                                 headers=self._headers(), json=req) as r:
-                if r.status_code < 400:
-                    yield r
-                    return
-                last = f"{r.status_code} {_terse((await r.aread()).decode('utf-8', 'replace'))}"
-                if not gemini or r.status_code not in (429, 503):
-                    raise RuntimeError(last)
-                # a minute's quota or a load spike: rest this model briefly
-                _gemini_rest[model] = time.monotonic() + (60 if r.status_code == 429 else 20)
-        raise RuntimeError(last)
 
     # -- for the settings panel ---------------------------------------------
     def models(self, timeout: float = 8.0) -> list[str]:
@@ -720,7 +730,7 @@ PROVIDER = {
     "id": "openai_compat",
     "kind": "llm",
     "label": "OpenAI-compatible",
-    "hint": "Ollama · LM Studio · llama.cpp · vLLM · Groq · DeepSeek · OpenRouter · OpenAI · MiniMax",
+    "hint": "Ollama · LM Studio · llama.cpp · vLLM · Groq · DeepSeek · OpenRouter · OpenAI",
     # httpx ships with google-genai, so this is always true — checked anyway,
     # because a provider must never raise during discovery.
     "requires": ("httpx",),
@@ -737,7 +747,7 @@ PROVIDER = {
         # field typeable so an unlisted model can still be entered. Declared as
         # plain text it rendered as a box LIST had nothing to populate.
         Field("model", "Model", kind="choice", choices=(),
-              hint="Filled in from the server — press REFRESH if it is empty"),
+              hint="Press LIST to read the models this server offers"),
         Field("api_key", "API key", kind="secret", required=False,
               hint="Local servers usually need none"),
         # Filled in by TEST, not asked. The user is the wrong person to ask
@@ -753,6 +763,13 @@ PROVIDER = {
         Field("max_tool_chars", "Tool prompt limit", kind="number", default=0,
               required=False, advanced=True,
               hint="0 = no limit. Characters of tool descriptions sent each  turn"),
+        # Qwen-style models think out loud before answering. That burns tokens
+        # and delays the first word — fine for coding, bad for a voice assistant.
+        # Off means the model answers at once. Only honoured for Ollama, which
+        # is the only local endpoint that implements it.
+        Field("think", "Think before answering", kind="bool",
+              default=True, required=False, advanced=True,
+              hint="Off = fast answers. Only for Ollama (Qwen-style models)."),
     ),
     "caps": {"tools": True, "tool_format": "openai"},
     "factory": _make,

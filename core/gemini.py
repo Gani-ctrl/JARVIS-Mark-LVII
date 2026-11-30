@@ -66,7 +66,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import sys
 import time
 import threading
@@ -154,33 +153,22 @@ PROVIDER_PREFIX = "prov:"
 # The three that fail sit at the BOTTOM rather than being deleted: they are
 # real quota when they are healthy, and a rung that is down is set aside by the
 # cooldown after one attempt instead of being paid for on every call.
-#
-# Re-measured for Mark LVII (2026-09-15), same key:
-#     gemini-2.5-flash / -lite   404 "no longer available to new users"
-#     gemini-3.5-flash-lite      0.56s      gemini-flash-lite-latest  0.59s
-#     gemini-3.6-flash           2.52s, then a 504 after 19s
-#     gemini-3.8-flash           6.48s      gemini-flash-latest       5.45s
-#     gemini-3.1-flash-lite      7.51s      gemini-3.7-flash          503
-#     gemini-3.5-flash           504, then 429
-# The 2.5 models moved from the top to the bottom: every launch paid a 404 for
-# each before reaching one that answers. They stay on the ladder because keys
-# created before their retirement can still use them.
 _LADDERS = {
     FAST: (LIVE,
-           "gemini-3.5-flash-lite", "gemini-flash-lite-latest",
-           "gemini-3.1-flash-lite", "gemini-3.5-flash",
-           "gemini-3.6-flash", "gemini-3.8-flash", "gemini-flash-latest",
-           "gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-2.5-flash"),
+           "gemini-2.5-flash-lite", "gemini-3.5-flash-lite",
+           "gemini-3.1-flash-lite", "gemini-flash-lite-latest",
+           "gemini-2.5-flash", "gemini-3.5-flash",
+           "gemini-3.6-flash", "gemini-3-flash-preview"),
     SMART: (LIVE,
-            "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.6-flash",
-            "gemini-flash-latest", "gemini-3.7-flash",
-            "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite",
-            "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite"),
+            "gemini-2.5-flash", "gemini-3.5-flash",
+            "gemini-2.5-flash-lite", "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-flash-latest"),
     # Grounded search needs response.candidates[...].grounding_metadata, which a
     # Live turn does not produce. REST only, and it says so rather than silently
     # returning an answer with no sources behind it.
-    SEARCH: ("gemini-3.5-flash", "gemini-flash-latest", "gemini-3.8-flash",
-             "gemini-3.6-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"),
+    SEARCH: ("gemini-2.5-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite",
+             "gemini-flash-latest"),
 }
 
 # The conversation's own model, and ONE careful fallback behind it.
@@ -262,53 +250,12 @@ _GONE_SECONDS = 6 * 60 * 60
 # but long enough that the fourteen-second wait is paid once, not repeatedly.
 _UNAVAILABLE_SECONDS = 30 * 60
 _cooldown: dict[str, float] = {}
-# The rungs resting because they are not there for this key at all (404, 403) —
-# as opposed to busy. Kept apart so that "every rung is resting" does not put a
-# retired model back in front of a call.
-_gone: set[str] = set()
 _cool_lock = threading.Lock()
 
 
 def _cool(model: str, seconds: float = _COOLDOWN_SECONDS) -> None:
     with _cool_lock:
         _cooldown[model] = time.monotonic() + seconds
-        if seconds >= _GONE_SECONDS:
-            _gone.add(model)
-        else:
-            _gone.discard(model)
-
-
-def usable_rungs(ladder) -> list:
-    """The rungs worth trying now, in ladder order.
-
-    Normally that is every rung not resting. When EVERY rung is resting, this
-    used to answer "try them all again" — so a 404 from a model retired for this
-    key and a fourteen-second 504 were paid again in front of the one call that
-    might have worked. Now the rungs resting for a passing reason (quota,
-    overload) are tried, the soonest back first, and a model that is gone for
-    this key is only retried when nothing else is left: the key may have changed.
-    """
-    ladder = list(ladder)
-    ready = [m for m in ladder if not _cooling(m)]
-    if ready:
-        return ready
-    with _cool_lock:
-        passing = sorted((m for m in ladder if m not in _gone),
-                         key=lambda m: _cooldown.get(m, 0.0))
-    return passing or ladder
-
-
-def is_key_error(err: str) -> bool:
-    """The API key itself was refused.
-
-    Every Gemini rung shares the key, so no rung is to blame and none may be
-    rested. Before this, a refused key read as "permission" → gone, and every
-    model was set aside for six hours — so a key corrected in the settings kept
-    failing until the app was restarted.
-    """
-    low = err.lower()
-    return ("api key not valid" in low or "api_key_invalid" in low
-            or "api key expired" in low or "invalid api key" in low)
 
 
 def is_quota_error(err: str) -> bool:
@@ -371,7 +318,6 @@ def _cooling(model: str) -> bool:
         if until and time.monotonic() < until:
             return True
         _cooldown.pop(model, None)
-        _gone.discard(model)
         return False
 
 
@@ -383,15 +329,9 @@ def api_key(refresh: bool = False) -> str:
             return _cached_key
         try:
             data = json.loads(_KEY_FILE.read_text(encoding="utf-8"))
-            new_key = str(data.get("gemini_api_key") or "")
+            _cached_key = str(data.get("gemini_api_key") or "")
         except Exception:
-            new_key = ""
-        if _cached_key is not None and new_key != _cached_key:
-            # What a model answered to the old key says nothing about the new one.
-            with _cool_lock:
-                _cooldown.clear()
-                _gone.clear()
-        _cached_key = new_key
+            _cached_key = ""
         return _cached_key
 
 
@@ -712,8 +652,7 @@ def _provider_call(model: str, contents, config, timeout_ms: int):
 
 
 def call(contents, tier: str = FAST, config=None,
-         timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "",
-         provider: str = ""):
+         timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = ""):
     """Run one generation, walking the ladder until one answers.
 
     Returns the SDK's own response object, so callers that need more than the
@@ -739,15 +678,6 @@ def call(contents, tier: str = FAST, config=None,
         ladder = (rungs + tuple(ladder)) if _provider_first() \
             else (tuple(ladder) + rungs)
 
-    # A service the caller chose for THIS job — dev_agent's coding model — goes
-    # in front of everything, because somebody picked it on purpose. The rest
-    # of the ladder stays behind it, so a service that is down still ends in an
-    # answer rather than in nothing.
-    if provider:
-        chosen = PROVIDER_PREFIX + provider
-        rungs = (chosen,) + tuple(r for r in rungs if r != chosen)
-        ladder = (chosen,) + tuple(m for m in ladder if m != chosen)
-
     resolved_key = key or api_key()
     if not resolved_key:
         # A provider does not need a Gemini key. Before this, a missing key
@@ -771,11 +701,8 @@ def call(contents, tier: str = FAST, config=None,
             return None
 
     cl = None
-    tried = usable_rungs(ladder)
-    key_refused = False
+    tried = [m for m in ladder if not _cooling(m)] or list(ladder)
     for model in tried:
-        if key_refused and not model.startswith(PROVIDER_PREFIX):
-            continue                     # same key, same answer — a provider does not use it
         try:
             if model == LIVE:
                 reply = _live_call(contents, config, timeout_ms, resolved_key)
@@ -792,10 +719,7 @@ def call(contents, tier: str = FAST, config=None,
             return cl.models.generate_content(**kwargs)
         except Exception as e:
             msg = str(e)
-            if is_key_error(msg) and not model.startswith(PROVIDER_PREFIX):
-                key_refused = True
-                print(f"[Gemini] the API key was refused — {msg[:120]}")
-            elif is_quota_error(msg):
+            if is_quota_error(msg):
                 _cool(model)
                 print(f"[Gemini] {model}: out of quota — skipping it for "
                       f"{_COOLDOWN_SECONDS // 60} minutes")
@@ -823,52 +747,17 @@ def text(contents, tier: str = FAST, config=None,
 
 def as_json(contents, tier: str = FAST, config=None,
             timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default=None):
-    """`text`, parsed as JSON, tolerating the fences, reasoning and prose a
-    model wraps it in. `default` when nothing answered or the answer would not
-    parse. See parse_json."""
+    """`text`, parsed as JSON, tolerating the fences and prose a model wraps it
+    in. `default` when nothing answered or the answer would not parse."""
     raw = text(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key)
     if not raw:
         return default
-    value = parse_json(raw, default=_MISSING)
-    if value is _MISSING:
-        print(f"[Gemini] reply was not JSON: {raw[:160]!r}")
+    if "{" in raw and "}" in raw:
+        raw = raw[raw.find("{"): raw.rfind("}") + 1]
+    elif "[" in raw and "]" in raw:
+        raw = raw[raw.find("["): raw.rfind("]") + 1]
+    try:
+        return json.loads(raw)
+    except Exception as e:
+        print(f"[Gemini] reply was not JSON: {e}")
         return default
-    return value
-
-
-_MISSING = object()
-_THINK_RE = re.compile(r"(?is)<think(?:ing)?>.*?</think(?:ing)?>")
-_FENCE_RE = re.compile(r"```(?:json|JSON)?\s*(.*?)```", re.S)
-
-
-def parse_json(raw: str, default=None):
-    """The JSON value in a model's reply, wherever it sits in the text.
-
-    The first version cut from the first "{" to the last "}". For a LIST of
-    objects — `[{...}, {...}]`, which is what a quiz, a set of steps or any
-    batch of results is — that cut keeps `{...}, {...}`: not JSON, and every
-    such reply failed with "Extra data". So did an object followed by a
-    sentence that contained a brace.
-
-    Now: reasoning blocks and code fences are removed, and the text is read
-    with a real JSON decoder from each "[" or "{" in turn; the first complete
-    value wins, and whatever follows it is ignored."""
-    if not raw:
-        return default
-    body = _THINK_RE.sub("", raw)
-    candidates = [m.group(1) for m in _FENCE_RE.finditer(body)] + [body]
-    decoder = json.JSONDecoder()
-    for cand in candidates:
-        tried = 0
-        for i, ch in enumerate(cand):
-            if ch not in "[{":
-                continue
-            try:
-                value, _end = decoder.raw_decode(cand, i)
-            except ValueError:
-                tried += 1
-                if tried > 200:          # a reply that is mostly braces
-                    break
-                continue
-            return value
-    return default

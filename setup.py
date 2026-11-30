@@ -13,15 +13,42 @@ Two things it deliberately does NOT install:
     PyQt6 and numpy already listed here. No GPU, no OpenGL, no extra packages.
 """
 import platform
+import shutil
 import subprocess
 import sys
+import venv
 from pathlib import Path
 
 OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 HERE = Path(__file__).resolve().parent
+VENV = HERE / ".venv"
 
 MIN_PY = (3, 11)        # hard floor: below this the syntax used here won't parse
 MAX_PY = (3, 13)        # highest version this is actually tested on
+
+
+def _find_uv() -> Path | None:
+    """Locate the `uv` binary if it is installed on PATH."""
+    found = shutil.which("uv")
+    return Path(found) if found else None
+
+
+def _venv_python() -> Path:
+    """Return the venv interpreter path."""
+    if OS == "Windows":
+        return VENV / "Scripts" / "python.exe"
+    return VENV / "bin" / "python"
+
+
+def _ensure_venv(uv: Path | None) -> None:
+    """Create the project-local virtual environment if it does not exist."""
+    if VENV.exists():
+        return
+    print(f"\n▶ Creating virtual environment at {VENV}…")
+    if uv is not None:
+        subprocess.run([str(uv), "venv", str(VENV)], check=True)
+    else:
+        venv.create(VENV, with_pip=True)
 
 
 def _run(label: str, args: list[str]) -> None:
@@ -71,9 +98,27 @@ def main() -> None:
           f"Python {sys.version_info[0]}.{sys.version_info[1]}")
     _check_python()
 
+    # Install into a project-local virtualenv so we never fight a PEP 668
+    # "externally managed environment" on Linux/macOS. Prefer `uv` when it is
+    # available — it creates a managed venv and installs without touching the
+    # system interpreter at all.
+    uv = _find_uv()
+    _ensure_venv(uv)
+    vp = _venv_python()
+
+    def _pip(args: list[str], label: str) -> None:
+        if uv is not None:
+            # `uv pip install --python <venv>` installs into the venv without
+            # ever invoking the externally-managed system pip.
+            _run(label, [str(uv), "pip", "install", "--python", str(vp)] + args)
+        else:
+            _run(label, [str(vp), "-m", "pip", "install"] + args)
+
     # requirements.txt filters OS-specific extras by itself via pip markers.
-    _run("Installing Python dependencies (OS-specific extras auto-filtered)…",
-         [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"])
+    _pip(["--upgrade", "pip"], "Upgrading pip in the virtual environment…")
+
+    _pip(["-r", "requirements.txt"],
+         "Installing Python dependencies (OS-specific extras auto-filtered)…")
 
     # Chromium covers Chrome/Edge/Opera/Brave/Vivaldi; Firefox for Firefox.
     # (Safari automation additionally needs: python -m playwright install webkit)
@@ -82,12 +127,17 @@ def main() -> None:
     # automation works without them. Failing the whole install there would send
     # a user away from a working app.
     try:
-        _run("Installing Playwright browsers (chromium + firefox)…",
-             [sys.executable, "-m", "playwright", "install", "chromium", "firefox"])
+        if uv is not None:
+            _run("Installing Playwright browsers (chromium + firefox)…",
+                 [str(uv), "run", "--python", str(vp), "-m", "playwright",
+                  "install", "chromium", "firefox"])
+        else:
+            _run("Installing Playwright browsers (chromium + firefox)…",
+                 [str(vp), "-m", "playwright", "install", "chromium", "firefox"])
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         print(f"\n⚠️  Playwright browsers were not installed ({e}).")
         print("    Everything except browser automation works. Retry later with:")
-        print(f'    {sys.executable} -m playwright install chromium firefox')
+        print(f'    {vp} -m playwright install chromium firefox')
 
     _check_assets()
 
@@ -96,12 +146,12 @@ def main() -> None:
         try:
             import win32com.client  # noqa: F401
         except ImportError:
-            postinstall = Path(sys.executable).parent / "Scripts" / "pywin32_postinstall.py"
+            postinstall = VENV / "Scripts" / "pywin32_postinstall.py"
             print(
                 "\n⚠️  pywin32 did not register correctly — desktop-shortcut "
                 "creation will use a slower fallback. To fix it, run:\n"
-                f'    "{sys.executable}" -m pip install --force-reinstall pywin32\n'
-                f'    "{sys.executable}" "{postinstall}" -install'
+                f'    "{vp}" -m pip install --force-reinstall pywin32\n'
+                f'    "{vp}" "{postinstall}" -install'
             )
     elif OS == "Linux":
         print(
@@ -119,8 +169,14 @@ def main() -> None:
             "    For Safari automation only: python -m playwright install webkit"
         )
 
+    # ── Launch instruction ────────────────────────────────────────────────────
+    if OS == "Windows":
+        launcher = f'"{VENV / "Scripts" / "python.exe"}" main.py'
+    else:
+        launcher = f"{VENV / 'bin' / 'python'} main.py"
+
     print("\n✅ Setup complete!")
-    print("   1) Launch it:  python main.py")
+    print(f"   1) Launch it:  {launcher}")
     print("   2) Paste your free Gemini API key when the setup screen appears.")
     print("   3) (Optional) Enable 'Hey Jarvis' from ⚙ → WAKE WORD.")
 
