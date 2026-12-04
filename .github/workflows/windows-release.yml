@@ -54,6 +54,43 @@ jobs:
         run: |
           pyinstaller jarvis.spec --noconfirm
 
+      - name: Sign inner executables & DLLs (Authenticode)
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_THUMBPRINT: ${{ secrets.WINDOWS_SIGN_THUMBPRINT }}
+          WINDOWS_SIGN_PFX_B64: ${{ secrets.WINDOWS_SIGN_PFX_B64 }}
+          WINDOWS_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+          WINDOWS_SIGN_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGN_TIMESTAMP_URL }}
+        run: |
+          $ts = if ($env:WINDOWS_SIGN_TIMESTAMP_URL) { $env:WINDOWS_SIGN_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe not found in Windows SDK" }
+
+          $targets = @("dist\Jarvis\Jarvis.exe")
+          if ($env:WINDOWS_SIGN_THUMBPRINT) {
+            foreach ($t in $targets) {
+              & $signtool sign /fd SHA256 /tr $ts /td SHA256 /sha1 $env:WINDOWS_SIGN_THUMBPRINT $t
+              if ($LASTEXITCODE -ne 0) { throw "Inner signing failed for $t" }
+              & $signtool verify /pa /v $t
+              if ($LASTEXITCODE -ne 0) { throw "Inner signature verification failed for $t" }
+            }
+          } elseif ($env:WINDOWS_SIGN_PFX_B64 -and $env:WINDOWS_SIGN_PFX_PASSWORD) {
+            $pfxPath = "$env:RUNNER_TEMP\codesign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_B64))
+            try {
+              foreach ($t in $targets) {
+                & $signtool sign /fd SHA256 /tr $ts /td SHA256 /f $pfxPath /p $env:WINDOWS_SIGN_PFX_PASSWORD $t
+                if ($LASTEXITCODE -ne 0) { throw "Inner signing failed for $t" }
+                & $signtool verify /pa /v $t
+                if ($LASTEXITCODE -ne 0) { throw "Inner signature verification failed for $t" }
+              }
+            } finally {
+              Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            }
+          } else {
+            throw "Release blocked: No CA-issued code-signing certificate configured (set WINDOWS_SIGN_THUMBPRINT or WINDOWS_SIGN_PFX_B64 + WINDOWS_SIGN_PFX_PASSWORD)."
+          }
+
       - name: Install Inno Setup
         run: |
           choco install innosetup -y --no-progress
@@ -64,12 +101,38 @@ jobs:
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           & $iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" installer\jarvis.iss
 
+      - name: Sign & Verify JARVIS-Setup.exe (Authenticode)
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_THUMBPRINT: ${{ secrets.WINDOWS_SIGN_THUMBPRINT }}
+          WINDOWS_SIGN_PFX_B64: ${{ secrets.WINDOWS_SIGN_PFX_B64 }}
+          WINDOWS_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+          WINDOWS_SIGN_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGN_TIMESTAMP_URL }}
+        run: |
+          $ts = if ($env:WINDOWS_SIGN_TIMESTAMP_URL) { $env:WINDOWS_SIGN_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          $setup = "dist\JARVIS-Setup.exe"
+          if ($env:WINDOWS_SIGN_THUMBPRINT) {
+            & $signtool sign /fd SHA256 /tr $ts /td SHA256 /sha1 $env:WINDOWS_SIGN_THUMBPRINT $setup
+          } else {
+            $pfxPath = "$env:RUNNER_TEMP\codesign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_B64))
+            try {
+              & $signtool sign /fd SHA256 /tr $ts /td SHA256 /f $pfxPath /p $env:WINDOWS_SIGN_PFX_PASSWORD $setup
+            } finally {
+              Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            }
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Installer signing failed" }
+          & $signtool verify /pa /v $setup
+          if ($LASTEXITCODE -ne 0) { throw "Installer signature verification failed" }
+
       - name: Silent Install, Self-Test, and Silent Uninstall
         timeout-minutes: 5
         shell: pwsh
         run: |
           $ver = "${{ steps.ver.outputs.version }}"
-          $setup = "dist\Jarvis-Setup-$ver.exe"
+          $setup = "dist\JARVIS-Setup.exe"
           $installDir = "$env:TEMP\JarvisTestInstall"
           $instLog = "$env:RUNNER_TEMP\install.log"
           $uninstLog = "$env:RUNNER_TEMP\uninstall.log"

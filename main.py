@@ -19,6 +19,13 @@ import subprocess as _subprocess
 # ── Nuclear: force CREATE_NO_WINDOW on EVERY subprocess call on Windows ───────
 # This patches Popen itself, so no per-file flag is needed anywhere.
 if _platform.system() == "Windows":
+    try:
+        import ctypes as _ctypes
+        _ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "MohitRaj.JARVIS.MarkLVII"
+        )
+    except Exception:
+        pass
     _OrigPopen = _subprocess.Popen
 
     class _Popen(_OrigPopen):
