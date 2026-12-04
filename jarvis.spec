@@ -20,6 +20,7 @@ datas = [
     (str(ROOT / "agents"), "agents"),
     (str(ROOT / "actions"), "actions"),
     (str(ROOT / "plugins"), "plugins"),
+    (str(ROOT / "core" / "face_model.obj"), "core"),
     (str(ROOT / "dashboard" / "static"), "dashboard/static"),
 ]
 
@@ -35,10 +36,17 @@ a = Analysis(
     datas=datas,
     hiddenimports=[
         "core.paths",
+        "core.avatar",
+        "core.avatar_mesh",
+        "core.drive_sync",
+        "gui.modern_shell",
+        "gui.reactor",
         "providers.llm_ollama",
         "providers.llm_openai",
         "providers.engine_pipeline",
         "platformdirs",
+        "googleapiclient.discovery",
+        "google_auth_oauthlib.flow",
     ],
     hookspath=[],
     hooksconfig={},
