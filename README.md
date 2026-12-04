@@ -34,6 +34,14 @@ flowchart LR
 <p align="center">
   <img src="docs/screenshots/hud.png" alt="JARVIS — MARK LVII Holographic HUD" width="92%" />
 </p>
+<p align="center">
+  <img src="docs/screenshots/appearance.png" alt="Appearance &amp; Hologram Accent" width="48%" />
+  <img src="docs/screenshots/integrations.png" alt="Integrations &amp; OAuth Connections" width="48%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/engine.png" alt="AI Engine &amp; Models" width="48%" />
+  <img src="docs/screenshots/wizard.png" alt="First-Run Onboarding Wizard" width="48%" />
+</p>
 
 ---
 
