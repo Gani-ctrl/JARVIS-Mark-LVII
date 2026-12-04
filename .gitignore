@@ -17,6 +17,7 @@ config/certs/
 config/whatsapp_web/
 # Google OAuth tokens (Gmail / Calendar plugins)
 **/token*.json
+config/secrets/
 # Google OAuth client secrets
 **/client_secret*.json
 *credentials*.json

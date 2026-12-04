@@ -1,64 +1,67 @@
-"""Modern Untitled-UI-inspired shell components for Mark-LVII-Jarvis.
+"""Untitled-UI-faithful refined dark shell components for Mark-LVII-Jarvis.
 
-Provides:
-- ModernToggle: sleek pill switch painted cleanly with QPainter
-- NavRail: 56px slim primary left icon navigation rail
-- SettingsWorkspace: secondary sidebar + searchable settings & integrations pages
-- SystemMonitorPage: clean dark telemetry overview
+Uses refined charcoal-slate surfaces (#17191F / #1D2028 / #222630 / #292E38),
+#383E49 hairline borders, #7770EA accent controls, Segoe UI typography, and
+crisp Lucide SVG outline + official vector brand icons (zero emojis).
 """
 
 from __future__ import annotations
 
 import threading
-from pathlib import Path
 from typing import Any, Callable
 
 from PyQt6.QtCore import Qt, QRectF, QSize, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont, QPainter, QPen
+from PyQt6.QtGui import QBrush, QColor, QFont, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
     QScrollArea,
-    QSizePolicy,
     QStackedWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
+from core import integrations
+from gui.icons import brand_pixmap, svg_icon, svg_pixmap
 from memory import config_manager
 
 UI_FONT = "Segoe UI"
-MONO_FONT = "Consolas"
 
 M = {
-    "bg_app": "#0c0e12",
-    "bg_sidebar": "#111318",
-    "bg_card": "#161920",
-    "bg_input": "#12151b",
-    "bg_hover": "#1b1f28",
-    "bg_active": "#212632",
-    "border": "#222630",
-    "border_strong": "#303644",
-    "text_primary": "#f1f5f9",
-    "text_secondary": "#94a3b8",
-    "text_muted": "#64748b",
-    "accent": "#22b8cf",
-    "accent_soft": "rgba(34, 184, 207, 0.14)",
-    "indigo": "#5b6cf9",
-    "ok": "#10b981",
-    "warn": "#f59e0b",
-    "danger": "#ef4444",
+    "bg_app": "#17191F",
+    "bg_rail": "#191C24",
+    "bg_sidebar": "#1D2028",
+    "bg_card": "#222630",
+    "bg_elevated": "#292E38",
+    "bg_input": "#1A1D24",
+    "bg_hover": "#2D3340",
+    "bg_active": "#292E38",
+    "selected": "#383E49",
+    "border": "#303642",
+    "border_strong": "#383E49",
+    "border_hover": "#4A5262",
+    "text_primary": "#F4F5F7",
+    "text_secondary": "#B0B7C4",
+    "text_muted": "#858E9C",
+    "accent": "#7770EA",
+    "accent_hover": "#8A84F2",
+    "accent_dim": "#5B54C9",
+    "holo_cyan": "#00D4FF",
+    "ok": "#22C55E",
+    "warn": "#F59E0B",
+    "danger": "#EF4444",
 }
 
 
 class ModernToggle(QCheckBox):
-    """Minimal pill toggle switch matching Untitled UI."""
+    """Minimal pill toggle switch matching Untitled UI (#7770EA active)."""
 
     def __init__(self, checked: bool = False, parent=None):
         super().__init__(parent)
@@ -73,7 +76,7 @@ class ModernToggle(QCheckBox):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
-        track_col = QColor(M["indigo"] if self.isChecked() else "#2a303d")
+        track_col = QColor(M["accent"] if self.isChecked() else M["selected"])
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(track_col))
         p.drawRoundedRect(QRectF(0, 0, w, h), h / 2.0, h / 2.0)
@@ -115,7 +118,7 @@ def _input_style() -> str:
             background: {M['bg_card']};
             color: {M['text_primary']};
             border: 1px solid {M['border_strong']};
-            selection-background-color: {M['bg_active']};
+            selection-background-color: {M['bg_elevated']};
         }}
     """
 
@@ -124,7 +127,7 @@ def _btn_primary() -> str:
     return f"""
         QPushButton {{
             background: {M['accent']};
-            color: #061014;
+            color: #ffffff;
             border: none;
             border-radius: 8px;
             padding: 7px 14px;
@@ -132,29 +135,96 @@ def _btn_primary() -> str:
             font-size: 12px;
             font-weight: 600;
         }}
-        QPushButton:hover {{ background: #3bc9db; }}
-        QPushButton:disabled {{ background: #26323d; color: #64748b; }}
+        QPushButton:hover {{ background: {M['accent_hover']}; }}
+        QPushButton:disabled {{ background: {M['bg_elevated']}; color: {M['text_muted']}; }}
     """
 
 
 def _btn_secondary() -> str:
     return f"""
         QPushButton {{
-            background: {M['bg_card']};
+            background: {M['bg_elevated']};
             color: {M['text_primary']};
             border: 1px solid {M['border_strong']};
             border-radius: 8px;
-            padding: 7px 14px;
+            padding: 7px 13px;
             font-family: '{UI_FONT}';
             font-size: 12px;
             font-weight: 500;
         }}
-        QPushButton:hover {{ background: {M['bg_hover']}; border-color: #424a5c; }}
+        QPushButton:hover {{ background: {M['bg_hover']}; border-color: {M['border_hover']}; }}
+        QPushButton:disabled {{ background: {M['bg_card']}; color: {M['text_muted']}; border-color: {M['border']}; }}
+    """
+
+
+def _btn_compact_secondary() -> str:
+    return f"""
+        QPushButton {{
+            background: {M['bg_elevated']};
+            color: {M['text_primary']};
+            border: 1px solid {M['border_strong']};
+            border-radius: 7px;
+            padding: 6px 10px;
+            font-family: '{UI_FONT}';
+            font-size: 11px;
+            font-weight: 500;
+        }}
+        QPushButton:hover {{ background: {M['bg_hover']}; border-color: {M['border_hover']}; }}
+        QPushButton:disabled {{ background: {M['bg_card']}; color: {M['text_muted']}; border-color: {M['border']}; }}
+    """
+
+
+def _btn_compact_primary() -> str:
+    return f"""
+        QPushButton {{
+            background: {M['accent']};
+            color: #ffffff;
+            border: none;
+            border-radius: 7px;
+            padding: 6px 11px;
+            font-family: '{UI_FONT}';
+            font-size: 11px;
+            font-weight: 600;
+        }}
+        QPushButton:hover {{ background: {M['accent_hover']}; }}
+        QPushButton:disabled {{ background: {M['bg_elevated']}; color: {M['text_muted']}; }}
+    """
+
+
+def _btn_compact_danger() -> str:
+    return f"""
+        QPushButton {{
+            background: rgba(239, 68, 68, 0.14);
+            color: #FCA5A5;
+            border: 1px solid rgba(239, 68, 68, 0.35);
+            border-radius: 7px;
+            padding: 6px 10px;
+            font-family: '{UI_FONT}';
+            font-size: 11px;
+            font-weight: 500;
+        }}
+        QPushButton:hover {{ background: rgba(239, 68, 68, 0.24); border-color: #EF4444; }}
+    """
+
+
+def _btn_danger() -> str:
+    return f"""
+        QPushButton {{
+            background: rgba(239, 68, 68, 0.14);
+            color: #FCA5A5;
+            border: 1px solid rgba(239, 68, 68, 0.35);
+            border-radius: 8px;
+            padding: 7px 13px;
+            font-family: '{UI_FONT}';
+            font-size: 12px;
+            font-weight: 500;
+        }}
+        QPushButton:hover {{ background: rgba(239, 68, 68, 0.24); border-color: #EF4444; }}
     """
 
 
 class NavRail(QWidget):
-    """Slim 56px primary icon navigation rail."""
+    """Slim 56px primary icon navigation rail with Lucide SVG outline icons."""
 
     navigate = pyqtSignal(str)
 
@@ -162,92 +232,92 @@ class NavRail(QWidget):
         super().__init__(parent)
         self.setFixedWidth(56)
         self.setStyleSheet(
-            f"background: {M['bg_sidebar']}; border-right: 1px solid {M['border']};"
+            f"background: {M['bg_rail']}; border-right: 1px solid {M['border']};"
         )
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(8, 12, 8, 12)
+        lay.setContentsMargins(9, 14, 9, 14)
         lay.setSpacing(6)
 
-        brand = QPushButton("J")
-        brand.setFixedSize(38, 38)
-        brand.setCursor(Qt.CursorShape.PointingHandCursor)
-        brand.setToolTip("JARVIS Dashboard")
-        brand.setFont(QFont(UI_FONT, 13, QFont.Weight.Bold))
-        brand.setStyleSheet(f"""
+        plus_top = QPushButton()
+        plus_top.setIcon(svg_icon("plus", M["text_secondary"], 16))
+        plus_top.setIconSize(QSize(16, 16))
+        plus_top.setFixedSize(36, 36)
+        plus_top.setCursor(Qt.CursorShape.PointingHandCursor)
+        plus_top.setToolTip("Return to Dashboard")
+        plus_top.setStyleSheet(f"""
             QPushButton {{
                 background: {M['bg_card']};
-                color: {M['accent']};
                 border: 1px solid {M['border_strong']};
-                border-radius: 10px;
+                border-radius: 8px;
             }}
-            QPushButton:hover {{ border-color: {M['accent']}; }}
+            QPushButton:hover {{ background: {M['bg_hover']}; border-color: {M['border_hover']}; }}
         """)
-        brand.clicked.connect(lambda: self.navigate.emit("dashboard"))
-        lay.addWidget(brand, alignment=Qt.AlignmentFlag.AlignCenter)
+        plus_top.clicked.connect(lambda: self.navigate.emit("dashboard"))
+        lay.addWidget(plus_top, alignment=Qt.AlignmentFlag.AlignCenter)
         lay.addSpacing(8)
 
-        self._btns: dict[str, QPushButton] = {}
+        self._btns: dict[str, tuple[QPushButton, str]] = {}
         items = [
-            ("dashboard", "⌂", "Dashboard"),
-            ("controls", "🎙", "Voice & Quick Controls"),
-            ("monitor", "◔", "System Monitor"),
-            ("integrations", "⊞", "Integrations & Plugins"),
-            ("memory", "≡", "Memory & Context"),
-            ("settings", "⚙", "Settings"),
+            ("dashboard", "home", "Dashboard"),
+            ("appearance", "palette", "Appearance"),
+            ("controls", "sliders", "Voice & Quick Controls"),
+            ("memory", "database", "Memory & Context"),
+            ("monitor", "bar-chart-2", "System Monitor"),
+            ("integrations", "layers", "Integrations & Plugins"),
+            ("settings", "settings", "Settings"),
         ]
-        for key, icon, tip in items:
-            btn = QPushButton(icon)
+        for key, icon_name, tip in items:
+            btn = QPushButton()
             btn.setCheckable(True)
-            btn.setFixedSize(38, 38)
+            btn.setFixedSize(36, 36)
+            btn.setIconSize(QSize(18, 18))
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setToolTip(tip)
-            btn.setFont(QFont(UI_FONT, 13))
             btn.clicked.connect(lambda _=False, k=key: self.navigate.emit(k))
-            self._btns[key] = btn
+            self._btns[key] = (btn, icon_name)
             lay.addWidget(btn, alignment=Qt.AlignmentFlag.AlignCenter)
 
         lay.addStretch()
 
-        plus_bot = QPushButton("+")
-        plus_bot.setFixedSize(28, 28)
-        plus_bot.setCursor(Qt.CursorShape.PointingHandCursor)
-        plus_bot.setToolTip("Quick Action — Integrations")
-        plus_bot.setStyleSheet(
-            f"QPushButton {{ background: transparent; color: {M['text_secondary']}; "
-            f"border: 1px solid {M['border_strong']}; border-radius: 6px; font-size: 13px; }}"
-            f"QPushButton:hover {{ color: {M['text_primary']}; background: {M['bg_hover']}; }}"
+        help_bot = QPushButton()
+        help_bot.setIcon(svg_icon("help-circle", M["text_secondary"], 16))
+        help_bot.setIconSize(QSize(16, 16))
+        help_bot.setFixedSize(34, 34)
+        help_bot.setCursor(Qt.CursorShape.PointingHandCursor)
+        help_bot.setToolTip("What Can I Do?")
+        help_bot.setStyleSheet(
+            f"QPushButton {{ background: {M['bg_card']}; border: 1px solid {M['border_strong']}; border-radius: 8px; }}"
+            f"QPushButton:hover {{ background: {M['bg_hover']}; }}"
         )
-        plus_bot.clicked.connect(lambda: self.navigate.emit("integrations"))
-        lay.addWidget(plus_bot, alignment=Qt.AlignmentFlag.AlignCenter)
-        lay.addSpacing(8)
+        help_bot.clicked.connect(lambda: self.navigate.emit("capabilities"))
+        self._btns["capabilities"] = (help_bot, "help-circle")
+        lay.addWidget(help_bot, alignment=Qt.AlignmentFlag.AlignCenter)
+        lay.addSpacing(10)
 
-        # Subtle bottom status dots (matching Untitled UI reference)
         for col, tip in (
-            ("#a78bfa", "Core Online"),
-            (M["indigo"], "3D HUD Active"),
-            (M["ok"], "Plugins Ready"),
+            ("#A78BFA", "Core Active"),
+            (M["accent"], "3D HUD Ready"),
+            (M["ok"], "Telemetry Live"),
         ):
             dot = QLabel()
-            dot.setFixedSize(8, 8)
+            dot.setFixedSize(7, 7)
             dot.setToolTip(tip)
-            dot.setStyleSheet(
-                f"background: {col}; border-radius: 4px; border: none;"
-            )
+            dot.setStyleSheet(f"background: {col}; border-radius: 3px; border: none;")
             lay.addWidget(dot, alignment=Qt.AlignmentFlag.AlignCenter)
-            lay.addSpacing(4)
+            lay.addSpacing(5)
 
         self.set_active("dashboard")
 
     def set_active(self, key: str) -> None:
-        for k, btn in self._btns.items():
+        for k, (btn, icon_name) in self._btns.items():
             active = k == key
             btn.setChecked(active)
+            btn.setIcon(svg_icon(icon_name, M["text_primary"] if active else M["text_secondary"], 18))
             if active:
                 btn.setStyleSheet(f"""
                     QPushButton {{
-                        background: {M['bg_active']};
-                        color: {M['text_primary']};
-                        border: 1px solid {M['border_strong']};
+                        background: {M['bg_elevated']};
+                        border: 1px solid {M['border_hover']};
                         border-radius: 8px;
                     }}
                 """)
@@ -255,19 +325,15 @@ class NavRail(QWidget):
                 btn.setStyleSheet(f"""
                     QPushButton {{
                         background: transparent;
-                        color: {M['text_secondary']};
                         border: none;
                         border-radius: 8px;
                     }}
-                    QPushButton:hover {{
-                        background: {M['bg_hover']};
-                        color: {M['text_primary']};
-                    }}
+                    QPushButton:hover {{ background: {M['bg_hover']}; }}
                 """)
 
 
 class _ThemePreviewCard(QFrame):
-    """Selectable visual theme preview card with miniature UI wireframe & check badge."""
+    """Selectable visual theme preview card matching Untitled UI's miniature previews."""
 
     clicked = pyqtSignal(str)
 
@@ -285,22 +351,21 @@ class _ThemePreviewCard(QFrame):
         self._key = key
         self._selected = selected
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(196, 134)
+        self.setFixedSize(202, 136)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
 
         self._frame = QFrame()
-        self._frame.setFixedSize(196, 106)
+        self._frame.setFixedSize(202, 108)
         p_lay = QVBoxLayout(self._frame)
-        p_lay.setContentsMargins(8, 7, 8, 8)
+        p_lay.setContentsMargins(9, 7, 9, 8)
         p_lay.setSpacing(6)
 
-        # Window chrome dots + checkmark badge
         top_row = QHBoxLayout()
         top_row.setSpacing(4)
-        for dc in ("#ef4444", "#f59e0b", "#10b981"):
+        for dc in ("#EF4444", "#F59E0B", "#22C55E"):
             d = QLabel()
             d.setFixedSize(6, 6)
             d.setStyleSheet(f"background: {dc}; border-radius: 3px; border: none;")
@@ -311,17 +376,17 @@ class _ThemePreviewCard(QFrame):
         mini_ttl.setStyleSheet(f"color: {M['text_muted']}; background: transparent; border: none;")
         top_row.addWidget(mini_ttl)
         top_row.addStretch()
-        self._check = QLabel("✓")
+
+        self._check = QLabel()
         self._check.setFixedSize(18, 18)
         self._check.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._check.setFont(QFont(UI_FONT, 9, QFont.Weight.Bold))
+        self._check.setPixmap(svg_pixmap("check", "#ffffff", 11))
         self._check.setStyleSheet(
-            f"background: {M['indigo']}; color: #fff; border-radius: 9px; border: none;"
+            f"background: {M['accent']}; border-radius: 9px; border: none;"
         )
         top_row.addWidget(self._check)
         p_lay.addLayout(top_row)
 
-        # Miniature wireframe body (sidebar + content bars or rows)
         mini_body = QHBoxLayout()
         mini_body.setSpacing(6)
         mini_side = QFrame()
@@ -344,7 +409,7 @@ class _ThemePreviewCard(QFrame):
             hdr_bar.setStyleSheet(f"background: {accent}; border-radius: 3px; border: none;")
             b1 = QFrame()
             b1.setFixedHeight(14)
-            b1.setStyleSheet(f"background: {M['bg_active']}; border-radius: 3px; border: none;")
+            b1.setStyleSheet(f"background: {M['bg_elevated']}; border-radius: 3px; border: none;")
             b2 = QFrame()
             b2.setFixedHeight(14)
             b2.setStyleSheet(f"background: {M['bg_hover']}; border-radius: 3px; border: none;")
@@ -356,7 +421,7 @@ class _ThemePreviewCard(QFrame):
                 row_b = QFrame()
                 row_b.setFixedHeight(7 if key == "compact" else 10)
                 row_b.setStyleSheet(
-                    f"background: {accent if r_i == 0 else M['bg_active']}; border-radius: 2px; border: none;"
+                    f"background: {accent if r_i == 0 else M['bg_elevated']}; border-radius: 2px; border: none;"
                 )
                 mm_lay.addWidget(row_b)
         mm_lay.addStretch()
@@ -376,7 +441,7 @@ class _ThemePreviewCard(QFrame):
     def set_selected(self, selected: bool) -> None:
         self._selected = selected
         self._check.setVisible(selected)
-        bd = M["indigo"] if selected else M["border_strong"]
+        bd = M["accent"] if selected else M["border_strong"]
         bw = "2px" if selected else "1px"
         self._frame.setStyleSheet(
             f"QFrame {{ background: {M['bg_card']}; border: {bw} solid {bd}; border-radius: 10px; }}"
@@ -387,17 +452,17 @@ class _ThemePreviewCard(QFrame):
 
 
 class SystemMonitorPage(QWidget):
-    """Dedicated clean System Monitor workspace page."""
+    """Dedicated clean System Monitor workspace page backed by real measured metrics."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setStyleSheet(f"background: {M['bg_app']};")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(32, 26, 32, 26)
+        lay.setContentsMargins(40, 32, 40, 32)
         lay.setSpacing(18)
 
         hdr = QLabel("System Monitor")
-        hdr.setFont(QFont(UI_FONT, 18, QFont.Weight.Bold))
+        hdr.setFont(QFont(UI_FONT, 20, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {M['text_primary']}; background: transparent;")
         sub = QLabel("Real-time hardware utilization, thermal telemetry, and runtime status.")
         sub.setFont(QFont(UI_FONT, 10))
@@ -435,10 +500,10 @@ class SystemMonitorPage(QWidget):
     def _make_card(self, title: str, hint: str) -> tuple[QFrame, QLabel, QLabel]:
         f = QFrame()
         f.setStyleSheet(
-            f"background: {M['bg_card']}; border: 1px solid {M['border']}; border-radius: 10px;"
+            f"background: {M['bg_card']}; border: 1px solid {M['border_strong']}; border-radius: 10px;"
         )
         l = QVBoxLayout(f)
-        l.setContentsMargins(16, 14, 16, 14)
+        l.setContentsMargins(18, 16, 18, 16)
         l.setSpacing(6)
         t = QLabel(title)
         t.setFont(QFont(UI_FONT, 10, QFont.Weight.DemiBold))
@@ -464,90 +529,378 @@ class SystemMonitorPage(QWidget):
         self._cards["up"][1].setText(proc)
 
 
-class SettingsWorkspace(QWidget):
-    """Untitled-UI-inspired Settings & Integrations workspace."""
+class CapabilitiesPage(QWidget):
+    """'What Can I Do?' Windows capabilities & quick-prompt showcase."""
 
     back_requested = pyqtSignal()
 
+    def __init__(self, on_try_prompt: Callable[[str], None] | None = None, parent=None):
+        super().__init__(parent)
+        self._on_try = on_try_prompt
+        self.setStyleSheet(f"background: {M['bg_app']};")
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet(f"background: {M['bg_app']}; border: none;")
+
+        body = QWidget()
+        body.setStyleSheet(f"background: {M['bg_app']};")
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(40, 32, 40, 36)
+        lay.setSpacing(18)
+
+        hdr_row = QHBoxLayout()
+        hdr_row.setSpacing(14)
+        h_ico = QLabel()
+        h_ico.setFixedSize(42, 42)
+        h_ico.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        h_ico.setPixmap(svg_pixmap("help-circle", M["text_primary"], 20))
+        h_ico.setStyleSheet(
+            f"background: {M['bg_card']}; border: 1px solid {M['border_strong']}; border-radius: 10px;"
+        )
+        h_col = QVBoxLayout()
+        h_col.setSpacing(2)
+        hdr = QLabel("What Can I Do?")
+        hdr.setFont(QFont(UI_FONT, 20, QFont.Weight.Bold))
+        hdr.setStyleSheet(f"color: {M['text_primary']}; background: transparent;")
+        sub = QLabel("Real Windows automation, Google Workspace, and local tools — click any prompt to run.")
+        sub.setFont(QFont(UI_FONT, 10))
+        sub.setStyleSheet(f"color: {M['text_secondary']}; background: transparent;")
+        h_col.addWidget(hdr)
+        h_col.addWidget(sub)
+        hdr_row.addWidget(h_ico)
+        hdr_row.addLayout(h_col)
+        hdr_row.addStretch()
+
+        back_btn = QPushButton("  Back to Dashboard")
+        back_btn.setIcon(svg_icon("arrow-left", M["text_secondary"], 14))
+        back_btn.setStyleSheet(_btn_secondary())
+        back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        back_btn.clicked.connect(self.back_requested.emit)
+        hdr_row.addWidget(back_btn)
+        lay.addLayout(hdr_row)
+        lay.addWidget(_divider())
+
+        sections = [
+            (
+                "cpu",
+                "Windows Desktop & System Control",
+                "Launch apps, adjust volume/brightness/Wi-Fi, manage files, and inspect hardware telemetry.",
+                [
+                    "Open Notepad and VS Code",
+                    "Check my CPU, RAM, and disk usage",
+                    "Increase volume to 60%",
+                ],
+            ),
+            (
+                "layers",
+                "Google Drive, Gmail & Calendar",
+                "Sync Drive folders, summarize real Gmail threads, and inspect upcoming calendar schedules.",
+                [
+                    "Sync my Google Drive",
+                    "Summarize my unread emails in Gmail",
+                    "What is on my Google Calendar this week?",
+                ],
+            ),
+            (
+                "search",
+                "Web Search, Browser & Media",
+                "Automate browser workflows, search the live web, check weather, or play YouTube in the HUD.",
+                [
+                    "Search the web for latest Python release",
+                    "What is the weather today?",
+                    "Play relaxing lofi music on YouTube",
+                ],
+            ),
+            (
+                "database",
+                "Documents, Local RAG & Coding",
+                "Extract text from PDFs, Word, Excel, PowerPoint, and search indexed folders privately.",
+                [
+                    "Search my indexed Drive notes",
+                    "Summarize the uploaded file",
+                    "Help me debug a Python script",
+                ],
+            ),
+            (
+                "mic",
+                "Live Voice, Vision & Gestures",
+                "Switch speaking voices live, inspect your screen or webcam feed, and control with gestures.",
+                [
+                    "Change your voice to another profile",
+                    "Look at my screen and explain this error",
+                    "Set a reminder for 6 PM",
+                ],
+            ),
+            (
+                "message-circle",
+                "WhatsApp Cloud API & Routines",
+                "Send verified WhatsApp Cloud messages, manage reminders, and run background tasks.",
+                [
+                    "Check my WhatsApp integration status",
+                    "List my scheduled reminders",
+                    "Remember my preferred coding style",
+                ],
+            ),
+        ]
+
+        for i in range(0, len(sections), 2):
+            row = QHBoxLayout()
+            row.setSpacing(14)
+            for icon_name, title, desc, prompts in sections[i:i + 2]:
+                card = QFrame()
+                card.setStyleSheet(
+                    f"background: {M['bg_card']}; border: 1px solid {M['border_strong']}; border-radius: 10px;"
+                )
+                cl = QVBoxLayout(card)
+                cl.setContentsMargins(18, 16, 18, 16)
+                cl.setSpacing(10)
+
+                top = QHBoxLayout()
+                top.setSpacing(10)
+                ic = QLabel()
+                ic.setFixedSize(32, 32)
+                ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                ic.setPixmap(svg_pixmap(icon_name, M["text_primary"], 16))
+                ic.setStyleSheet(
+                    f"background: {M['bg_elevated']}; border: 1px solid {M['border_strong']}; border-radius: 8px;"
+                )
+                tl = QLabel(title)
+                tl.setFont(QFont(UI_FONT, 11, QFont.Weight.DemiBold))
+                tl.setStyleSheet(f"color: {M['text_primary']}; background: transparent; border: none;")
+                top.addWidget(ic)
+                top.addWidget(tl)
+                top.addStretch()
+                cl.addLayout(top)
+
+                dl = QLabel(desc)
+                dl.setFont(QFont(UI_FONT, 9))
+                dl.setWordWrap(True)
+                dl.setStyleSheet(f"color: {M['text_secondary']}; background: transparent; border: none;")
+                cl.addWidget(dl)
+
+                for pr in prompts:
+                    pb = QPushButton(f"  {pr}")
+                    pb.setIcon(svg_icon("send", M["accent"], 12))
+                    pb.setCursor(Qt.CursorShape.PointingHandCursor)
+                    pb.setStyleSheet(
+                        f"QPushButton {{ background: {M['bg_sidebar']}; color: {M['text_primary']}; "
+                        f"border: 1px solid {M['border_strong']}; border-radius: 7px; "
+                        f"text-align: left; padding: 6px 10px; font-size: 12px; }}"
+                        f"QPushButton:hover {{ background: {M['bg_hover']}; border-color: {M['accent']}; }}"
+                    )
+                    pb.clicked.connect(lambda _=False, txt=pr: self._trigger(txt))
+                    cl.addWidget(pb)
+
+                row.addWidget(card)
+            lay.addLayout(row)
+
+        lay.addStretch()
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+
+    def _trigger(self, prompt_text: str) -> None:
+        if self._on_try:
+            self._on_try(prompt_text)
+
+
+def _badge_style(state: str) -> tuple[str, str]:
+    """Return (label_text, qss) for honest backend status."""
+    if state == integrations.STATE_CONNECTED:
+        return (
+            "CONNECTED",
+            "background: rgba(34, 197, 94, 0.14); color: #4ADE80; "
+            "border: 1px solid rgba(34, 197, 94, 0.42); border-radius: 10px; padding: 2px 9px;",
+        )
+    if state == integrations.STATE_CONNECTING:
+        return (
+            "CONNECTING…",
+            "background: rgba(119, 112, 234, 0.16); color: #A5B4FC; "
+            "border: 1px solid rgba(119, 112, 234, 0.45); border-radius: 10px; padding: 2px 9px;",
+        )
+    if state == integrations.STATE_AUTH_EXPIRED:
+        return (
+            "AUTHENTICATION EXPIRED",
+            "background: rgba(245, 158, 11, 0.16); color: #FCD34D; "
+            "border: 1px solid rgba(245, 158, 11, 0.45); border-radius: 10px; padding: 2px 9px;",
+        )
+    if state == integrations.STATE_PERMISSION_REQUIRED:
+        return (
+            "PERMISSION REQUIRED",
+            "background: rgba(245, 158, 11, 0.16); color: #FCD34D; "
+            "border: 1px solid rgba(245, 158, 11, 0.45); border-radius: 10px; padding: 2px 9px;",
+        )
+    if state == integrations.STATE_CONNECTION_ERROR:
+        return (
+            "CONNECTION ERROR",
+            "background: rgba(239, 68, 68, 0.15); color: #FCA5A5; "
+            "border: 1px solid rgba(239, 68, 68, 0.45); border-radius: 10px; padding: 2px 9px;",
+        )
+    if state == integrations.STATE_NOT_CONFIGURED:
+        return (
+            "NOT CONFIGURED",
+            f"background: {M['bg_elevated']}; color: {M['text_muted']}; "
+            f"border: 1px solid {M['border_strong']}; border-radius: 10px; padding: 2px 9px;",
+        )
+    return (
+        "NOT CONNECTED",
+        f"background: {M['bg_elevated']}; color: {M['text_secondary']}; "
+        f"border: 1px solid {M['border_strong']}; border-radius: 10px; padding: 2px 9px;",
+    )
+
+
+class SettingsWorkspace(QWidget):
+    """Refined Untitled-UI-style Settings & Real Integrations workspace."""
+
+    back_requested = pyqtSignal()
+    _integ_updated = pyqtSignal(dict)
+    _integ_toast = pyqtSignal(str, bool)
+    _drive_folders_loaded = pyqtSignal(list, str)
+
     _CATEGORIES = [
-        ("appearance", "✦", "Appearance"),
-        ("engine", "🔌", "AI Engine & Models"),
-        ("audio", "🎧", "Audio & Microphone"),
-        ("integrations", "⊞", "Integrations & Plugins"),
-        ("memory", "🧠", "Memory & Context"),
-        ("remote", "◉", "Remote & System"),
-        ("assistant", "🤖", "Assistant Preferences"),
+        ("appearance", "palette", "Appearance", None),
+        ("engine", "cpu", "AI Engine & Models", None),
+        ("audio", "headphones", "Audio & Microphone", None),
+        ("integrations", "layers", "Integrations & Plugins", "0"),
+        ("memory", "database", "Memory & Context", None),
+        ("remote", "radio", "Remote & System", None),
+        ("assistant", "bot", "Assistant Preferences", None),
     ]
 
     def __init__(self, callbacks: dict[str, Callable[..., Any]], parent=None):
         super().__init__(parent)
         self._cb = callbacks
+        self._integ_widgets: dict[str, dict[str, Any]] = {}
+        self._filter_mode = "all"
+        self._integ_count_pill: QLabel | None = None
+        self._active_config_id: str | None = None
         self.setStyleSheet(f"background: {M['bg_app']}; {_input_style()}")
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # ── Secondary Sidebar (232px) ───────────────────────────────────────
+        # ── Secondary Sidebar (238px, #1D2028) ──────────────────────────────
         side = QWidget()
-        side.setFixedWidth(232)
+        side.setFixedWidth(238)
         side.setStyleSheet(
             f"background: {M['bg_sidebar']}; border-right: 1px solid {M['border']};"
         )
         s_lay = QVBoxLayout(side)
-        s_lay.setContentsMargins(14, 16, 14, 14)
+        s_lay.setContentsMargins(14, 16, 14, 16)
         s_lay.setSpacing(10)
 
-        # Identity header
+        from core.paths import resource_path
+
         id_row = QHBoxLayout()
-        badge = QLabel("J")
-        badge.setFixedSize(30, 30)
+        id_row.setSpacing(10)
+        badge = QLabel()
+        badge.setFixedSize(28, 28)
         badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        badge.setFont(QFont(UI_FONT, 11, QFont.Weight.Bold))
-        badge.setStyleSheet(
-            f"background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #22b8cf, stop:1 #5b6cf9);"
-            f"color: #fff; border-radius: 8px; border: none;"
-        )
+        _brand_ico = resource_path("assets/icons/jarvis-64.png")
+        if not _brand_ico.exists():
+            _brand_ico = resource_path("config/jarvis-64.png")
+        if _brand_ico.exists():
+            badge.setPixmap(
+                QPixmap(str(_brand_ico)).scaled(
+                    28, 28,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+            badge.setStyleSheet("background: transparent; border: none;")
+        else:
+            badge.setText("J")
+            badge.setFont(QFont(UI_FONT, 11, QFont.Weight.Bold))
+            badge.setStyleSheet(
+                f"background: {M['accent']}; color: #fff; border-radius: 14px; border: none;"
+            )
         id_col = QVBoxLayout()
         id_col.setSpacing(1)
         id_title = QLabel("JARVIS")
-        id_title.setFont(QFont(UI_FONT, 10, QFont.Weight.Bold))
+        id_title.setFont(QFont(UI_FONT, 10, QFont.Weight.DemiBold))
         id_title.setStyleSheet(f"color: {M['text_primary']}; background: transparent; border: none;")
-        id_sub = QLabel("Mark LVII · Desktop")
+        id_sub = QLabel("jarvis.local")
         id_sub.setFont(QFont(UI_FONT, 8))
         id_sub.setStyleSheet(f"color: {M['text_muted']}; background: transparent; border: none;")
         id_col.addWidget(id_title)
         id_col.addWidget(id_sub)
+
+        chev = QLabel()
+        chev.setPixmap(svg_pixmap("chevron-down", M["text_muted"], 14))
+        chev.setStyleSheet("background: transparent; border: none;")
         id_row.addWidget(badge)
         id_row.addLayout(id_col)
         id_row.addStretch()
+        id_row.addWidget(chev)
         s_lay.addLayout(id_row)
+        s_lay.addSpacing(4)
 
         lbl_settings = QLabel("Settings")
         lbl_settings.setFont(QFont(UI_FONT, 11, QFont.Weight.DemiBold))
         lbl_settings.setStyleSheet(f"color: {M['text_primary']}; background: transparent; border: none;")
         s_lay.addWidget(lbl_settings)
 
+        search_box = QFrame()
+        search_box.setFixedHeight(34)
+        search_box.setStyleSheet(
+            f"background: {M['bg_input']}; border: 1px solid {M['border_strong']}; border-radius: 8px;"
+        )
+        sb_lay = QHBoxLayout(search_box)
+        sb_lay.setContentsMargins(10, 0, 10, 0)
+        sb_lay.setSpacing(7)
+        s_ico = QLabel()
+        s_ico.setPixmap(svg_pixmap("search", M["text_muted"], 14))
+        s_ico.setStyleSheet("background: transparent; border: none;")
         self._search = QLineEdit()
-        self._search.setPlaceholderText("🔍  Search")
+        self._search.setPlaceholderText("Search settings…")
+        self._search.setStyleSheet(
+            f"background: transparent; border: none; padding: 0; color: {M['text_primary']}; font-size: 12px;"
+        )
         self._search.textChanged.connect(self._filter_nav)
-        s_lay.addWidget(self._search)
+        sb_lay.addWidget(s_ico)
+        sb_lay.addWidget(self._search, stretch=1)
+        s_lay.addWidget(search_box)
+        s_lay.addSpacing(2)
 
-        self._nav_btns: dict[str, QPushButton] = {}
+        self._nav_rows: dict[str, tuple[QPushButton, str]] = {}
         self._stack = QStackedWidget()
-        for idx, (key, icon, title) in enumerate(self._CATEGORIES):
-            btn = QPushButton(f"{icon}   {title.replace('&', '&&')}")
+        for idx, (key, icon_name, title, count_badge) in enumerate(self._CATEGORIES):
+            btn = QPushButton(f"  {title.replace('&', '&&')}")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setFixedHeight(36)
+            btn.setFixedHeight(34)
+            btn.setIconSize(QSize(16, 16))
             btn.setFont(QFont(UI_FONT, 10))
             btn.clicked.connect(lambda _=False, k=key, i=idx: self._select(k, i))
-            self._nav_btns[key] = btn
+
+            if count_badge is not None:
+                bl = QHBoxLayout(btn)
+                bl.setContentsMargins(0, 0, 8, 0)
+                bl.addStretch()
+                pill = QLabel(count_badge)
+                pill.setFixedSize(22, 18)
+                pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                pill.setFont(QFont(UI_FONT, 8, QFont.Weight.DemiBold))
+                pill.setStyleSheet(
+                    f"background: {M['bg_elevated']}; color: {M['text_secondary']}; "
+                    f"border-radius: 9px; border: none;"
+                )
+                if key == "integrations":
+                    self._integ_count_pill = pill
+                bl.addWidget(pill)
+
+            self._nav_rows[key] = (btn, icon_name)
             s_lay.addWidget(btn)
 
         s_lay.addStretch()
 
-        back_btn = QPushButton("←  Back to Dashboard")
+        back_btn = QPushButton("  Back to Dashboard")
+        back_btn.setIcon(svg_icon("arrow-left", M["text_secondary"], 14))
+        back_btn.setIconSize(QSize(14, 14))
         back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         back_btn.setStyleSheet(_btn_secondary())
         back_btn.clicked.connect(self.back_requested.emit)
@@ -555,7 +908,6 @@ class SettingsWorkspace(QWidget):
 
         root.addWidget(side)
 
-        # ── Main Content Scroll Area ────────────────────────────────────────
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -563,25 +915,48 @@ class SettingsWorkspace(QWidget):
         self._scroll.setWidget(self._stack)
         root.addWidget(self._scroll, stretch=1)
 
+        self._integ_updated.connect(self._apply_integration_status)
+        self._integ_toast.connect(self._show_integ_status)
+        self._drive_folders_loaded.connect(self._on_drive_folders_loaded)
+
         self._build_pages()
         self._select("appearance", 0)
 
+        integrations.verify_all_saved_async(on_each=lambda st: self._integ_updated.emit(st))
+
     def select_category(self, key: str) -> None:
-        for idx, (k, _, _) in enumerate(self._CATEGORIES):
+        for idx, (k, _, _, _) in enumerate(self._CATEGORIES):
             if k == key:
                 self._select(k, idx)
                 break
 
+    def sync_accent_hex(self, hex_col: str) -> None:
+        """Keep Appearance Hologram Accent combo & status synced without firing change signals."""
+        if not hasattr(self, "_acc_cb"):
+            return
+        hx = (hex_col or "").strip().lower()
+        match_idx = 6  # Custom Hue
+        for idx, val in getattr(self, "_acc_map", {}).items():
+            if val.lower() == hx:
+                match_idx = idx
+                break
+        self._acc_cb.blockSignals(True)
+        self._acc_cb.setCurrentIndex(match_idx)
+        self._acc_cb.blockSignals(False)
+        if hasattr(self, "_accent_status_lbl") and hx:
+            self._accent_status_lbl.setText(f"Hologram accent: {hx.upper()}")
+
     def _select(self, key: str, idx: int) -> None:
         self._stack.setCurrentIndex(idx)
-        for k, btn in self._nav_btns.items():
+        for k, (btn, icon_name) in self._nav_rows.items():
             active = k == key
             btn.setChecked(active)
+            btn.setIcon(svg_icon(icon_name, M["text_primary"] if active else M["text_secondary"], 16))
             if active:
                 btn.setStyleSheet(f"""
                     QPushButton {{
-                        background: {M['bg_active']}; color: {M['text_primary']};
-                        border: none; border-radius: 8px; text-align: left; padding: 0 10px;
+                        background: {M['bg_elevated']}; color: {M['text_primary']};
+                        border: 1px solid {M['border_strong']}; border-radius: 7px; text-align: left; padding: 0 10px;
                         font-weight: 600;
                     }}
                 """)
@@ -589,43 +964,44 @@ class SettingsWorkspace(QWidget):
                 btn.setStyleSheet(f"""
                     QPushButton {{
                         background: transparent; color: {M['text_secondary']};
-                        border: none; border-radius: 8px; text-align: left; padding: 0 10px;
+                        border: none; border-radius: 7px; text-align: left; padding: 0 10px;
                     }}
                     QPushButton:hover {{ background: {M['bg_hover']}; color: {M['text_primary']}; }}
                 """)
 
     def _filter_nav(self, text: str) -> None:
         q = text.strip().lower()
-        for key, _, title in self._CATEGORIES:
-            self._nav_btns[key].setVisible((not q) or (q in title.lower()))
+        for key, _, title, _ in self._CATEGORIES:
+            self._nav_rows[key][0].setVisible((not q) or (q in title.lower()))
 
     def _page_shell(self, title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout, QLabel]:
         page = QWidget()
         page.setStyleSheet(f"background: {M['bg_app']};")
         lay = QVBoxLayout(page)
-        lay.setContentsMargins(36, 28, 36, 32)
+        lay.setContentsMargins(40, 32, 40, 36)
         lay.setSpacing(18)
 
         hdr = QLabel(title)
-        hdr.setFont(QFont(UI_FONT, 18, QFont.Weight.Bold))
+        hdr.setFont(QFont(UI_FONT, 20, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {M['text_primary']}; background: transparent;")
-        sub = QLabel(subtitle)
-        sub.setFont(QFont(UI_FONT, 10))
-        sub.setStyleSheet(f"color: {M['text_secondary']}; background: transparent;")
+        lay.addWidget(hdr)
+        if subtitle:
+            sub = QLabel(subtitle)
+            sub.setFont(QFont(UI_FONT, 10))
+            sub.setStyleSheet(f"color: {M['text_secondary']}; background: transparent;")
+            lay.addWidget(sub)
+            lay.addWidget(_divider())
+
         status = QLabel("")
         status.setFont(QFont(UI_FONT, 10))
         status.setStyleSheet(f"color: {M['ok']}; background: transparent;")
-
-        lay.addWidget(hdr)
-        lay.addWidget(sub)
-        lay.addWidget(_divider())
         return page, lay, status
 
     def _row(self, parent_lay: QVBoxLayout, label: str, desc: str, ctrl: QWidget) -> None:
         row = QHBoxLayout()
-        row.setSpacing(24)
+        row.setSpacing(28)
         left = QVBoxLayout()
-        left.setSpacing(2)
+        left.setSpacing(3)
         l = QLabel(label)
         l.setFont(QFont(UI_FONT, 10, QFont.Weight.DemiBold))
         l.setStyleSheet(f"color: {M['text_primary']}; background: transparent;")
@@ -636,7 +1012,7 @@ class SettingsWorkspace(QWidget):
         left.addWidget(l)
         left.addWidget(d)
         left_w = QWidget()
-        left_w.setFixedWidth(260)
+        left_w.setFixedWidth(280)
         left_w.setLayout(left)
         row.addWidget(left_w)
         row.addWidget(ctrl, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -655,12 +1031,8 @@ class SettingsWorkspace(QWidget):
 
     # ── 1. Appearance ───────────────────────────────────────────────────────
     def _page_appearance(self) -> QWidget:
-        page, lay, status = self._page_shell(
-            "Appearance settings",
-            "",
-        )
+        page, lay, status = self._page_shell("Appearance settings", "")
 
-        # Appearance sub-header + divider (Untitled UI exact layout)
         sub_hdr = QLabel("Appearance")
         sub_hdr.setFont(QFont(UI_FONT, 12, QFont.Weight.DemiBold))
         sub_hdr.setStyleSheet(f"color: {M['text_primary']}; background: transparent;")
@@ -671,14 +1043,13 @@ class SettingsWorkspace(QWidget):
         lay.addWidget(sub_desc)
         lay.addWidget(_divider())
 
-        # Interface theme cards
         cards_wrap = QWidget()
         cw_lay = QHBoxLayout(cards_wrap)
         cw_lay.setContentsMargins(0, 0, 0, 0)
         cw_lay.setSpacing(14)
         cur_style = config_manager.get_hud_style()
-        self._card_face = _ThemePreviewCard("face", "3D Hologram Face", "#0b111a", M["accent"], cur_style == "face", mode="theme")
-        self._card_core = _ThemePreviewCard("core", "Reactor Core", "#0b111a", M["indigo"], cur_style != "face", mode="theme")
+        self._card_face = _ThemePreviewCard("face", "3D Hologram Face", M["bg_app"], M["accent"], cur_style == "face", mode="theme")
+        self._card_core = _ThemePreviewCard("core", "Reactor Core", M["bg_app"], M["holo_cyan"], cur_style != "face", mode="theme")
 
         def _pick_hud(k: str):
             config_manager.save_hud_style(k)
@@ -695,7 +1066,6 @@ class SettingsWorkspace(QWidget):
         cw_lay.addStretch()
         self._row(lay, "Interface theme", "Select or customize your JARVIS centerpiece mode.", cards_wrap)
 
-        # Transparent / Brief toggle
         brief_tg = ModernToggle(config_manager.get_brief_enabled())
         brief_tg.toggled.connect(lambda v: (
             config_manager.save_brief_enabled(v),
@@ -703,40 +1073,102 @@ class SettingsWorkspace(QWidget):
         ))
         self._row(lay, "Compact responses", "Keep spoken and HUD output concise by default.", brief_tg)
 
-        # Accent color selector dropdown + swatches
+        shaded_tg = ModernToggle(True)
+        shaded_tg.toggled.connect(lambda v: (
+            self._cb["set_avatar_shaded"](v) if self._cb.get("set_avatar_shaded") else None,
+            status.setText(f"3D hologram mode: {'Shaded + Mesh' if v else 'Glass Wireframe'}."),
+        ))
+        self._row(lay, "Solid hologram shading", "Render shaded cyan facets under the 3D wireframe (off = glass wireframe).", shaded_tg)
+
+        vis_wrap = QWidget()
+        vl = QHBoxLayout(vis_wrap)
+        vl.setContentsMargins(0, 0, 0, 0)
+        vl.setSpacing(16)
+        left_tg = ModernToggle(True)
+        left_tg.toggled.connect(lambda v: self._cb["set_show_left"](v) if self._cb.get("set_show_left") else None)
+        right_tg = ModernToggle(True)
+        right_tg.toggled.connect(lambda v: self._cb["set_show_right"](v) if self._cb.get("set_show_right") else None)
+        l_lbl = QLabel("Telemetry sidebar")
+        l_lbl.setStyleSheet(f"color: {M['text_secondary']}; font-size: 12px;")
+        r_lbl = QLabel("Activity & composer")
+        r_lbl.setStyleSheet(f"color: {M['text_secondary']}; font-size: 12px;")
+        vl.addWidget(left_tg)
+        vl.addWidget(l_lbl)
+        vl.addSpacing(8)
+        vl.addWidget(right_tg)
+        vl.addWidget(r_lbl)
+        vl.addStretch()
+        self._row(lay, "Dashboard panels", "Show or hide the telemetry sidebar and activity panel.", vis_wrap)
+
         acc_wrap = QWidget()
         al = QHBoxLayout(acc_wrap)
         al.setContentsMargins(0, 0, 0, 0)
         al.setSpacing(8)
-        acc_cb = QComboBox()
-        acc_cb.addItems(["●  Cyan Hologram", "●  Sky Blue", "●  Emerald", "●  Amber Glow"])
-        acc_cb.setFixedSize(210, 34)
-        acc_cb.setStyleSheet(_input_style())
-        acc_map = {0: "#00d4ff", 1: "#38bdf8", 2: "#10b981", 3: "#f59e0b"}
-        acc_cb.currentIndexChanged.connect(lambda idx: (
-            self._cb["apply_accent"](acc_map[idx]) if self._cb.get("apply_accent") else None,
-            status.setText("Accent palette updated."),
-        ))
-        al.addWidget(acc_cb)
+        self._acc_cb = QComboBox()
+        self._acc_cb.addItems([
+            "Indigo Violet", "Cyan Hologram", "Sky Blue",
+            "Emerald", "Amber Glow", "Rose", "Custom Hue",
+        ])
+        self._acc_cb.setFixedSize(190, 36)
+        self._acc_cb.setStyleSheet(_input_style())
+        self._acc_map = {
+            0: "#7770ea", 1: "#00d4ff", 2: "#38bdf8",
+            3: "#22c55e", 4: "#f59e0b", 5: "#f43f5e",
+        }
+        cur_accent = config_manager.get_ui_color("#7770ea")
+
+        def _on_acc_combo(idx: int):
+            hx = self._acc_map.get(idx)
+            if not hx:
+                return
+            if self._cb.get("apply_accent"):
+                self._cb["apply_accent"](hx)
+            status.setText(f"Hologram accent updated ({hx.upper()}).")
+
+        self._acc_cb.currentIndexChanged.connect(_on_acc_combo)
+        al.addWidget(self._acc_cb)
+        for idx, hx in self._acc_map.items():
+            sw = QPushButton()
+            sw.setFixedSize(24, 24)
+            sw.setCursor(Qt.CursorShape.PointingHandCursor)
+            sw.setToolTip(hx.upper())
+            sw.setStyleSheet(
+                f"QPushButton {{ background: {hx}; border: 2px solid {M['border_strong']}; border-radius: 12px; }}"
+                f"QPushButton:hover {{ border-color: #ffffff; }}"
+            )
+            sw.clicked.connect(lambda _=False, i=idx, col=hx: (
+                self._acc_cb.blockSignals(True),
+                self._acc_cb.setCurrentIndex(i),
+                self._acc_cb.blockSignals(False),
+                self._cb["apply_accent"](col) if self._cb.get("apply_accent") else None,
+                status.setText(f"Hologram accent updated ({col.upper()})."),
+            ))
+            al.addWidget(sw)
         custom_btn = QPushButton("Hue Wheel…")
         custom_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         custom_btn.setStyleSheet(_btn_secondary())
-        custom_btn.clicked.connect(lambda: self._cb["open_customize"]() if self._cb.get("open_customize") else None)
+        custom_btn.clicked.connect(
+            lambda: (self._cb.get("open_hue_wheel") or self._cb.get("open_customize"))()
+            if (self._cb.get("open_hue_wheel") or self._cb.get("open_customize")) else None
+        )
         al.addWidget(custom_btn)
         al.addStretch()
-        self._row(lay, "Accent color", "Choose the primary accent applied across the HUD.", acc_wrap)
+        self._accent_status_lbl = status
+        self.sync_accent_hex(cur_accent)
+        self._row(lay, "Hologram accent", "Choose a preset swatch or open the full Hue Wheel.", acc_wrap)
 
-        # Layout density preview cards (Default vs Compact, matching Tables view in reference)
         dens_wrap = QWidget()
         dw_lay = QHBoxLayout(dens_wrap)
         dw_lay.setContentsMargins(0, 0, 0, 0)
         dw_lay.setSpacing(14)
-        self._dens_def = _ThemePreviewCard("default", "Default", "#0f1218", M["indigo"], True, mode="density")
-        self._dens_cmp = _ThemePreviewCard("compact", "Compact", "#0f1218", M["accent"], False, mode="density")
+        self._dens_def = _ThemePreviewCard("default", "Default", M["bg_rail"], M["accent"], True, mode="density")
+        self._dens_cmp = _ThemePreviewCard("compact", "Compact", M["bg_rail"], M["holo_cyan"], False, mode="density")
 
         def _pick_dens(k: str):
             self._dens_def.set_selected(k == "default")
             self._dens_cmp.set_selected(k == "compact")
+            if self._cb.get("set_compact"):
+                self._cb["set_compact"](k == "compact")
             status.setText(f"Workspace density set to {k}.")
 
         self._dens_def.clicked.connect(_pick_dens)
@@ -746,12 +1178,11 @@ class SettingsWorkspace(QWidget):
         dw_lay.addStretch()
         self._row(lay, "Workspace view", "How telemetry and activity panels are spaced in the app.", dens_wrap)
 
-        # Fullscreen toggle
         fs_btn = QPushButton("Toggle Fullscreen  [F11]")
         fs_btn.setStyleSheet(_btn_secondary())
         fs_btn.setFixedWidth(200)
         fs_btn.clicked.connect(lambda: self._cb["toggle_fullscreen"]() if self._cb.get("toggle_fullscreen") else None)
-        self._row(lay, "Window Mode", "Switch between windowed desktop and fullscreen HUD.", fs_btn)
+        self._row(lay, "Window mode", "Switch between windowed desktop and fullscreen HUD.", fs_btn)
 
         lay.addWidget(status)
         lay.addStretch()
@@ -767,19 +1198,24 @@ class SettingsWorkspace(QWidget):
         mode_cb = QComboBox()
         mode_cb.addItems(["gemini", "custom"])
         mode_cb.setCurrentText(config_manager.get_provider_mode() or "gemini")
-        mode_cb.setFixedWidth(260)
-        self._row(lay, "Provider Mode", "Use 'gemini' for Google Cloud or 'custom' for local Ollama.", mode_cb)
+        mode_cb.setFixedSize(260, 36)
+        mode_cb.setStyleSheet(_input_style())
+        self._row(lay, "Provider mode", "Use 'gemini' for Google Cloud or 'custom' for local Ollama.", mode_cb)
 
-        # Masked Gemini API key + show/hide toggle
         key_wrap = QWidget()
         kl = QHBoxLayout(key_wrap)
         kl.setContentsMargins(0, 0, 0, 0)
         kl.setSpacing(8)
-        key_in = QLineEdit(config_manager.get_gemini_key() or "")
+        key_in = QLineEdit("")
         key_in.setEchoMode(QLineEdit.EchoMode.Password)
-        key_in.setPlaceholderText("AIza...")
+        key_in.setPlaceholderText(
+            "Configured (DPAPI encrypted) — paste new key to replace"
+            if config_manager.is_configured()
+            else "AIza..."
+        )
+        key_in.setFixedWidth(280)
         eye_btn = QPushButton("Show")
-        eye_btn.setFixedWidth(64)
+        eye_btn.setFixedWidth(68)
         eye_btn.setStyleSheet(_btn_secondary())
 
         def _toggle_eye():
@@ -788,33 +1224,68 @@ class SettingsWorkspace(QWidget):
             eye_btn.setText("Hide" if masked else "Show")
 
         eye_btn.clicked.connect(_toggle_eye)
+        get_key_btn = QPushButton("Get API Key")
+        get_key_btn.setStyleSheet(_btn_secondary())
+        get_key_btn.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl("https://aistudio.google.com/apikey"))
+        )
+        rm_key_btn = QPushButton("Remove Key")
+        rm_key_btn.setStyleSheet(_btn_secondary())
+
+        def _remove_key():
+            config_manager.delete_gemini_key()
+            key_in.clear()
+            key_in.setPlaceholderText("AIza...")
+            status.setText("Stored Gemini API key removed.")
+
+        rm_key_btn.clicked.connect(_remove_key)
         kl.addWidget(key_in)
         kl.addWidget(eye_btn)
-        self._row(lay, "Gemini API Key", "Stored locally in config/api_keys.json; masked by default.", key_wrap)
+        kl.addWidget(get_key_btn)
+        kl.addWidget(rm_key_btn)
+        self._row(
+            lay,
+            "Gemini API key",
+            "Encrypted locally with Windows DPAPI; never displayed after saving.",
+            key_wrap,
+        )
 
-        # Ollama / Custom config
         ollama_cfg = config_manager.get_provider_config("ollama") or {}
         url_in = QLineEdit(ollama_cfg.get("base_url") or "http://127.0.0.1:11434/v1")
-        self._row(lay, "Local / Ollama Base URL", "OpenAI-compatible endpoint for offline local models.", url_in)
+        url_in.setFixedWidth(356)
+        self._row(lay, "Local / Ollama URL", "OpenAI-compatible endpoint for offline local models.", url_in)
 
         model_in = QLineEdit(ollama_cfg.get("model") or "qwen3:8b")
-        self._row(lay, "Local Model Name", "Model tag served by Ollama or your local server.", model_in)
+        model_in.setFixedWidth(260)
+        self._row(lay, "Local model name", "Model tag served by Ollama or your local server.", model_in)
 
         actions = QWidget()
         al = QHBoxLayout(actions)
         al.setContentsMargins(0, 0, 0, 0)
         al.setSpacing(10)
-        save_btn = QPushButton("Save Engine Settings")
+        save_btn = QPushButton("Verify & Save Key" if True else "Save Engine Settings")
         save_btn.setStyleSheet(_btn_primary())
 
         def _save_engine():
             config_manager.save_provider_mode(mode_cb.currentText())
-            if key_in.text().strip():
-                config_manager.save_api_keys(key_in.text().strip())
             config_manager.save_provider_config(
                 "ollama", {"base_url": url_in.text().strip(), "model": model_in.text().strip()}
             )
-            status.setText("AI engine configuration saved.")
+            new_key = key_in.text().strip()
+            if new_key:
+                status.setText("Verifying Gemini API key...")
+                ok, msg = config_manager.verify_gemini_api_key(new_key)
+                if not ok:
+                    status.setText(f"Key verification failed: {msg}")
+                    return
+                config_manager.save_api_keys(new_key)
+                key_in.clear()
+                key_in.setPlaceholderText("Configured (DPAPI encrypted) — paste new key to replace")
+                if self._cb.get("on_gemini_configured"):
+                    self._cb["on_gemini_configured"]()
+                status.setText("Gemini API key verified & saved securely.")
+            else:
+                status.setText("AI engine configuration saved.")
 
         save_btn.clicked.connect(_save_engine)
         adv_btn = QPushButton("Open Full Providers Panel…")
@@ -840,56 +1311,57 @@ class SettingsWorkspace(QWidget):
             self._cb["toggle_wake"](v) if self._cb.get("toggle_wake") else config_manager.save_wake_word_enabled(v),
             status.setText(f"Wake word {'enabled' if v else 'disabled'}."),
         ))
-        self._row(lay, "Wake Word", "Listen for 'Hey Jarvis' hands-free activation.", wake_tg)
+        self._row(lay, "Wake word", "Listen for 'Hey Jarvis' hands-free activation.", wake_tg)
 
         ptt_tg = ModernToggle(config_manager.get_push_to_talk_enabled())
         ptt_tg.toggled.connect(lambda v: (
             self._cb["toggle_ptt"](v) if self._cb.get("toggle_ptt") else config_manager.save_push_to_talk_enabled(v),
             status.setText(f"Push-to-talk {'enabled' if v else 'disabled'}."),
         ))
-        self._row(lay, "Push-to-Talk", "Hold hotkey to speak instead of continuous listening.", ptt_tg)
+        self._row(lay, "Push-to-talk", "Hold hotkey to speak instead of continuous listening.", ptt_tg)
 
         brief_tg = ModernToggle(config_manager.get_brief_enabled())
         brief_tg.toggled.connect(lambda v: (
             config_manager.save_brief_enabled(v),
             status.setText(f"Brief replies {'enabled' if v else 'disabled'}."),
         ))
-        self._row(lay, "Brief Spoken Replies", "Keep spoken responses short and to the point.", brief_tg)
+        self._row(lay, "Brief spoken replies", "Keep spoken responses short and direct.", brief_tg)
 
         dev_btn = QPushButton("Configure Input / Output Devices…")
         dev_btn.setStyleSheet(_btn_secondary())
         dev_btn.setFixedWidth(250)
         dev_btn.clicked.connect(lambda: self._cb["open_audio"]() if self._cb.get("open_audio") else None)
-        self._row(lay, "Audio Hardware", "Select microphone and speaker output devices.", dev_btn)
+        self._row(lay, "Audio hardware", "Select microphone and speaker output devices.", dev_btn)
 
         lay.addWidget(status)
         lay.addStretch()
         return page
 
-    # ── 4. Integrations & Plugins ───────────────────────────────────────────
+    # ── 4. Integrations & Plugins (Honest Backend State + Real Verification) ─
     def _page_integrations(self) -> QWidget:
         page = QWidget()
         page.setStyleSheet(f"background: {M['bg_app']};")
         lay = QVBoxLayout(page)
-        lay.setContentsMargins(36, 28, 36, 32)
-        lay.setSpacing(18)
+        lay.setContentsMargins(30, 28, 30, 32)
+        lay.setSpacing(15)
 
         hdr_row = QHBoxLayout()
         hdr_row.setSpacing(14)
-        hdr_icon = QLabel("⊞")
-        hdr_icon.setFixedSize(44, 44)
+        hdr_icon = QLabel()
+        hdr_icon.setFixedSize(42, 42)
         hdr_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hdr_icon.setFont(QFont(UI_FONT, 16))
+        hdr_icon.setPixmap(svg_pixmap("layers", M["text_primary"], 18))
         hdr_icon.setStyleSheet(
-            f"background: {M['bg_card']}; color: {M['text_primary']}; "
-            f"border: 1px solid {M['border_strong']}; border-radius: 10px;"
+            f"background: {M['bg_card']}; border: 1px solid {M['border_strong']}; border-radius: 10px;"
         )
         hdr_col = QVBoxLayout()
         hdr_col.setSpacing(2)
         hdr = QLabel("Integrations")
-        hdr.setFont(QFont(UI_FONT, 18, QFont.Weight.Bold))
+        hdr.setFont(QFont(UI_FONT, 20, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {M['text_primary']}; background: transparent;")
-        sub = QLabel("Boost your workflow with connected Google Workspace and JARVIS plugins.")
+        sub = QLabel(
+            f"Real OAuth 2.0 & Cloud API connections · Encrypted via {integrations.vault_backend()}"
+        )
         sub.setFont(QFont(UI_FONT, 10))
         sub.setStyleSheet(f"color: {M['text_secondary']}; background: transparent;")
         hdr_col.addWidget(hdr)
@@ -897,261 +1369,680 @@ class SettingsWorkspace(QWidget):
         hdr_row.addWidget(hdr_icon)
         hdr_row.addLayout(hdr_col)
         hdr_row.addStretch()
+
+        verify_all_btn = QPushButton("  Verify All")
+        verify_all_btn.setIcon(svg_icon("refresh-cw", M["text_primary"], 13))
+        verify_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        verify_all_btn.setStyleSheet(_btn_secondary())
+        verify_all_btn.clicked.connect(lambda: self._verify_all_clicked())
+        hdr_row.addWidget(verify_all_btn)
+
         lay.addLayout(hdr_row)
         lay.addWidget(_divider())
 
-        status = QLabel("")
-        status.setFont(QFont(UI_FONT, 10))
-        status.setStyleSheet(f"color: {M['ok']}; background: transparent;")
+        self._integ_status_lbl = QLabel("")
+        self._integ_status_lbl.setFont(QFont(UI_FONT, 10))
+        self._integ_status_lbl.setWordWrap(True)
+        self._integ_status_lbl.setStyleSheet(f"color: {M['text_secondary']}; background: transparent;")
 
-        # Segmented filter bar (All apps | Connected | Disconnected)
         seg = QFrame()
         seg.setStyleSheet(
-            f"background: {M['bg_sidebar']}; border: 1px solid {M['border']}; border-radius: 8px;"
+            f"background: {M['bg_sidebar']}; border: 1px solid {M['border_strong']}; border-radius: 8px;"
         )
         seg_lay = QHBoxLayout(seg)
         seg_lay.setContentsMargins(4, 4, 4, 4)
         seg_lay.setSpacing(4)
-        filter_btns: dict[str, QPushButton] = {}
-        cards_meta: list[tuple[QFrame, bool]] = []
-
-        def _apply_filter(mode: str):
-            for k, b in filter_btns.items():
-                act = k == mode
-                b.setStyleSheet(
-                    f"QPushButton {{ background: {M['bg_active'] if act else 'transparent'}; "
-                    f"color: {M['text_primary'] if act else M['text_secondary']}; "
-                    f"border: none; border-radius: 6px; padding: 5px 12px; font-weight: {'600' if act else '500'}; }}"
-                )
-            for card, is_conn in cards_meta:
-                if mode == "all":
-                    card.setVisible(True)
-                elif mode == "connected":
-                    card.setVisible(is_conn)
-                else:
-                    card.setVisible(not is_conn)
-
-        for fk, fl in (("all", "All apps"), ("connected", "Connected"), ("disconnected", "Disconnected")):
+        self._filter_btns: dict[str, QPushButton] = {}
+        for fk, fl in (("all", "All apps"), ("connected", "Connected"), ("disconnected", "Not connected")):
             fb = QPushButton(fl)
             fb.setCursor(Qt.CursorShape.PointingHandCursor)
-            fb.clicked.connect(lambda _=False, m=fk: _apply_filter(m))
-            filter_btns[fk] = fb
+            fb.clicked.connect(lambda _=False, m=fk: self._apply_integ_filter(m))
+            self._filter_btns[fk] = fb
             seg_lay.addWidget(fb)
         seg_wrap = QHBoxLayout()
         seg_wrap.addWidget(seg)
         seg_wrap.addStretch()
         lay.addLayout(seg_wrap)
 
-        from core import drive_sync
-        drive_st = drive_sync.status()
-        drive_conn = bool(drive_st["connected"])
-
-        # Collapsible Google Drive configuration panel (toggled by Drive card's ⚙)
-        drive_drawer = QFrame()
-        drive_drawer.setStyleSheet(
-            f"background: {M['bg_card']}; border: 1px solid {M['border_strong']}; border-radius: 10px;"
-        )
-        drive_drawer.hide()
-        dl = QVBoxLayout(drive_drawer)
-        dl.setContentsMargins(18, 16, 18, 16)
-        dl.setSpacing(10)
-        d_hdr = QLabel("Google Drive Configuration")
-        d_hdr.setFont(QFont(UI_FONT, 11, QFont.Weight.Bold))
-        d_hdr.setStyleSheet(f"color: {M['text_primary']}; background: transparent; border: none;")
-        dl.addWidget(d_hdr)
-
-        cfg = config_manager.get_plugin_config("google_drive")
-        folders_in = QTextEdit()
-        folders_in.setFixedHeight(62)
-        folders_in.setPlaceholderText("Paste Google Drive folder links or IDs (one per line)")
-        raw_f = cfg.get("folder_ids") or []
-        folders_in.setPlainText("\n".join(raw_f) if isinstance(raw_f, list) else str(raw_f))
-        dl.addWidget(QLabel("Scoped Folder Links / IDs"))
-        dl.addWidget(folders_in)
-
-        opt_row = QHBoxLayout()
-        opt_row.setSpacing(12)
-        hour_in = QLineEdit(str(cfg.get("sync_hour") or "08:00"))
-        hour_in.setFixedWidth(96)
-        mb_in = QLineEdit(str(cfg.get("max_file_mb") or 20))
-        mb_in.setFixedWidth(76)
-        sum_tg = ModernToggle(bool(cfg.get("summarise", True)))
-        opt_row.addWidget(QLabel("Daily Sync:"))
-        opt_row.addWidget(hour_in)
-        opt_row.addWidget(QLabel("Max MB:"))
-        opt_row.addWidget(mb_in)
-        opt_row.addWidget(QLabel("Summarise:"))
-        opt_row.addWidget(sum_tg)
-        opt_row.addStretch()
-        dl.addLayout(opt_row)
-
-        d_btns = QHBoxLayout()
-        save_d = QPushButton("Save Config")
-        save_d.setStyleSheet(_btn_secondary())
-        conn_d = QPushButton("Connect Drive")
-        conn_d.setStyleSheet(_btn_primary())
-        sync_d = QPushButton("Sync Now")
-        sync_d.setStyleSheet(_btn_secondary())
-
-        def _save_drive():
-            try:
-                mb_val = float(mb_in.text().strip() or "20")
-            except ValueError:
-                status.setText("Max MB must be a number.")
-                return
-            ids = drive_sync.parse_folder_ids(folders_in.toPlainText())
-            config_manager.save_plugin_config("google_drive", {
-                "folder_ids": ids,
-                "sync_hour": hour_in.text().strip() or "08:00",
-                "max_file_mb": mb_val,
-                "summarise": sum_tg.isChecked(),
-            })
-            status.setText(f"Google Drive config saved ({len(ids)} folder(s)).")
-
-        def _connect_drive():
-            _save_drive()
-            status.setText("Opening browser for Google Drive read-only consent…")
-            threading.Thread(target=lambda: print(drive_sync.connect()), daemon=True).start()
-
-        def _sync_drive():
-            _save_drive()
-            status.setText("Syncing Google Drive in background…")
-            def _bg():
-                try:
-                    res = drive_sync.sync()
-                    print("Drive sync complete:", res.get("counts"))
-                except Exception as exc:
-                    print("Drive sync error:", exc)
-            threading.Thread(target=_bg, daemon=True).start()
-
-        save_d.clicked.connect(_save_drive)
-        conn_d.clicked.connect(_connect_drive)
-        sync_d.clicked.connect(_sync_drive)
-        d_btns.addWidget(save_d)
-        d_btns.addWidget(conn_d)
-        d_btns.addWidget(sync_d)
-        d_btns.addStretch()
-        dl.addLayout(d_btns)
-
-        def _make_integration_card(
-            pid: str, name: str, domain: str, desc: str,
-            icon_txt: str, icon_bg: str, connected: bool, on_gear: Callable[[], None] | None = None
-        ) -> QFrame:
-            card = QFrame()
-            card.setStyleSheet(
-                f"background: {M['bg_card']}; border: 1px solid {M['border']}; border-radius: 10px;"
-            )
-            cl = QVBoxLayout(card)
-            cl.setContentsMargins(16, 15, 16, 15)
-            cl.setSpacing(10)
-
-            top = QHBoxLayout()
-            top.setSpacing(10)
-            ic = QLabel(icon_txt)
-            ic.setFixedSize(36, 36)
-            ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            ic.setFont(QFont(UI_FONT, 14))
-            ic.setStyleSheet(f"background: {icon_bg}; color: #fff; border-radius: 8px; border: none;")
-            meta = QVBoxLayout()
-            meta.setSpacing(1)
-            nl = QLabel(name)
-            nl.setFont(QFont(UI_FONT, 11, QFont.Weight.Bold))
-            nl.setStyleSheet(f"color: {M['text_primary']}; background: transparent; border: none;")
-            dm = QLabel(domain)
-            dm.setFont(QFont(UI_FONT, 8))
-            dm.setStyleSheet(f"color: {M['text_muted']}; background: transparent; border: none;")
-            meta.addWidget(nl)
-            meta.addWidget(dm)
-
-            tg = ModernToggle(config_manager.get_plugin_enabled(pid))
-            tg.toggled.connect(lambda v, p_id=pid, p_n=name: (
-                config_manager.save_plugin_enabled(p_id, v),
-                status.setText(f"{p_n} {'enabled' if v else 'disabled'}."),
-            ))
-            top.addWidget(ic)
-            top.addLayout(meta)
-            top.addStretch()
-            top.addWidget(tg)
-            cl.addLayout(top)
-
-            dl_txt = QLabel(desc)
-            dl_txt.setFont(QFont(UI_FONT, 9))
-            dl_txt.setWordWrap(True)
-            dl_txt.setStyleSheet(f"color: {M['text_secondary']}; background: transparent; border: none;")
-            cl.addWidget(dl_txt)
-
-            foot = QHBoxLayout()
-            foot.setSpacing(8)
-            if connected:
-                c_btn = QPushButton("✓  Connected")
-                c_btn.setStyleSheet(_btn_secondary())
-            else:
-                c_btn = QPushButton("+  Connect")
-                c_btn.setStyleSheet(_btn_secondary())
-            if on_gear:
-                c_btn.clicked.connect(on_gear)
-            else:
-                c_btn.clicked.connect(lambda: self._cb["open_plugin_settings"]() if self._cb.get("open_plugin_settings") else None)
-            foot.addWidget(c_btn)
-
-            if on_gear:
-                gear = QPushButton("⚙")
-                gear.setFixedSize(32, 32)
-                gear.setCursor(Qt.CursorShape.PointingHandCursor)
-                gear.setStyleSheet(
-                    f"QPushButton {{ background: {M['bg_card']}; color: {M['text_primary']}; "
-                    f"border: 1px solid {M['border_strong']}; border-radius: 8px; padding: 0px; font-size: 13px; }}"
-                    f"QPushButton:hover {{ background: {M['bg_hover']}; }}"
-                )
-                gear.clicked.connect(on_gear)
-                foot.addWidget(gear)
-            foot.addStretch()
-            cl.addLayout(foot)
-            cards_meta.append((card, connected))
-            return card
-
-        # 2-column card grid matching squareui.com reference
-        integrations_spec = [
-            ("google_drive", "Google Drive", "drive.google.com",
-             "Sync folders daily, read PDFs/Docs/Sheets, and answer questions via local RAG.",
-             "📁", "#0ea5e9", drive_conn, lambda: drive_drawer.setVisible(not drive_drawer.isVisible())),
-            ("gmail", "Gmail", "mail.google.com",
-             "Read unread inbox threads, summarize emails, and draft replies on demand.",
-             "✉", "#ef4444", config_manager.get_plugin_enabled("gmail"), None),
-            ("calendar", "Google Calendar", "calendar.google.com",
-             "Inspect upcoming schedule, create events, and coordinate daily reminders.",
-             "📅", "#3b82f6", config_manager.get_plugin_enabled("calendar"), None),
-            ("whatsapp", "WhatsApp", "web.whatsapp.com",
-             "Send messages and check conversations hands-free through JARVIS.",
-             "💬", "#10b981", config_manager.get_plugin_enabled("whatsapp"), None),
-        ]
-
-        for i in range(0, len(integrations_spec), 2):
+        ids_order = ["google_drive", "gmail", "calendar", "whatsapp"]
+        self._integ_widgets.clear()
+        for i in range(0, len(ids_order), 2):
             row = QHBoxLayout()
-            row.setSpacing(12)
-            for item in integrations_spec[i:i + 2]:
-                row.addWidget(_make_integration_card(*item))
+            row.setSpacing(14)
+            for iid in ids_order[i:i + 2]:
+                row.addWidget(self._build_integration_card(iid))
             lay.addLayout(row)
 
-        lay.addWidget(drive_drawer)
+        self._cfg_drawer = QFrame()
+        self._cfg_drawer.setStyleSheet(
+            f"background: {M['bg_card']}; border: 1px solid {M['border_strong']}; border-radius: 10px;"
+        )
+        self._cfg_drawer.hide()
+        self._cfg_drawer_lay = QVBoxLayout(self._cfg_drawer)
+        self._cfg_drawer_lay.setContentsMargins(20, 16, 20, 18)
+        self._cfg_drawer_lay.setSpacing(10)
+        lay.addWidget(self._cfg_drawer)
 
-        # Plugin Manager / Schemas triggers
         mgr_row = QHBoxLayout()
+        mgr_row.setSpacing(10)
         pm_btn = QPushButton("Manage All Plugins…")
         pm_btn.setStyleSheet(_btn_secondary())
+        pm_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         pm_btn.clicked.connect(lambda: self._cb["open_plugins"]() if self._cb.get("open_plugins") else None)
         ps_btn = QPushButton("All Plugin Schemas…")
         ps_btn.setStyleSheet(_btn_secondary())
+        ps_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         ps_btn.clicked.connect(lambda: self._cb["open_plugin_settings"]() if self._cb.get("open_plugin_settings") else None)
         mgr_row.addWidget(pm_btn)
         mgr_row.addWidget(ps_btn)
         mgr_row.addStretch()
         lay.addLayout(mgr_row)
-        lay.addWidget(status)
+        lay.addWidget(self._integ_status_lbl)
         lay.addStretch()
 
-        _apply_filter("all")
+        for iid in ids_order:
+            self._apply_integration_status(integrations.get_status(iid))
+        self._apply_integ_filter("all")
         return page
+
+    def _build_integration_card(self, iid: str) -> QFrame:
+        st = integrations.get_status(iid)
+        plugin_key_map = {
+            "google_drive": "google_drive",
+            "gmail": "gmail_send_email",
+            "calendar": "calendar_create_event",
+            "whatsapp": "whatsapp_send_message",
+        }
+        plugin_id = plugin_key_map[iid]
+
+        card = QFrame()
+        card.setStyleSheet(
+            f"background: {M['bg_card']}; border: 1px solid {M['border_strong']}; border-radius: 10px;"
+        )
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(18, 16, 18, 16)
+        cl.setSpacing(10)
+
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        ic = QLabel()
+        ic.setFixedSize(40, 40)
+        ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ic.setPixmap(brand_pixmap(iid, 22))
+        ic.setStyleSheet(
+            f"background: {M['bg_elevated']}; border: 1px solid {M['border_strong']}; border-radius: 9px;"
+        )
+
+        meta = QVBoxLayout()
+        meta.setSpacing(2)
+        nl = QLabel(st["name"])
+        nl.setFont(QFont(UI_FONT, 11, QFont.Weight.DemiBold))
+        nl.setStyleSheet(f"color: {M['text_primary']}; background: transparent; border: none;")
+        dm = QLabel(st["domain"])
+        dm.setFont(QFont(UI_FONT, 8))
+        dm.setStyleSheet(f"color: {M['text_muted']}; background: transparent; border: none;")
+        meta.addWidget(nl)
+        meta.addWidget(dm)
+
+        tg_col = QVBoxLayout()
+        tg_col.setSpacing(2)
+        tg_col.setAlignment(Qt.AlignmentFlag.AlignRight)
+        tg = ModernToggle(config_manager.get_plugin_enabled(plugin_id))
+        tg.setToolTip("Enable or disable this tool for JARVIS voice commands (does not change OAuth connection)")
+        tg.toggled.connect(lambda v, p_id=plugin_id, p_n=st["name"]: (
+            config_manager.save_plugin_enabled(p_id, v),
+            self._show_integ_status(f"{p_n} voice tool {'enabled' if v else 'disabled'} (authentication unchanged).", True),
+        ))
+        tg_lbl = QLabel("Tool")
+        tg_lbl.setFont(QFont(UI_FONT, 7))
+        tg_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tg_lbl.setStyleSheet(f"color: {M['text_muted']}; background: transparent; border: none;")
+        tg_col.addWidget(tg, alignment=Qt.AlignmentFlag.AlignRight)
+        tg_col.addWidget(tg_lbl, alignment=Qt.AlignmentFlag.AlignRight)
+
+        top.addWidget(ic)
+        top.addLayout(meta)
+        top.addStretch()
+        top.addLayout(tg_col)
+        cl.addLayout(top)
+
+        st_row = QHBoxLayout()
+        st_row.setSpacing(8)
+        badge = QLabel("NOT CONNECTED")
+        badge.setFont(QFont(UI_FONT, 8, QFont.Weight.Bold))
+        acct_lbl = QLabel("")
+        acct_lbl.setFont(QFont(UI_FONT, 8))
+        acct_lbl.setStyleSheet(f"color: {M['text_secondary']}; background: transparent; border: none;")
+        st_row.addWidget(badge)
+        st_row.addWidget(acct_lbl, stretch=1)
+        cl.addLayout(st_row)
+
+        dl_txt = QLabel(st["description"])
+        dl_txt.setFont(QFont(UI_FONT, 9))
+        dl_txt.setWordWrap(True)
+        dl_txt.setStyleSheet(f"color: {M['text_secondary']}; background: transparent; border: none;")
+        cl.addWidget(dl_txt)
+
+        info_lbl = QLabel("")
+        info_lbl.setFont(QFont(UI_FONT, 8))
+        info_lbl.setWordWrap(True)
+        info_lbl.setStyleSheet(f"color: {M['text_muted']}; background: transparent; border: none;")
+        cl.addWidget(info_lbl)
+
+        foot = QHBoxLayout()
+        foot.setSpacing(6)
+
+        primary_btn = QPushButton("Connect")
+        primary_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        primary_btn.clicked.connect(lambda _=False, idx=iid: self._on_primary_clicked(idx))
+
+        reconn_btn = QPushButton("Reconnect")
+        reconn_btn.setStyleSheet(_btn_compact_secondary())
+        reconn_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        reconn_btn.clicked.connect(lambda _=False, idx=iid: self._on_secondary_auth_clicked(idx))
+
+        test_btn = QPushButton("Test Connection")
+        test_btn.setStyleSheet(_btn_compact_secondary())
+        test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        test_btn.clicked.connect(lambda _=False, idx=iid: self._start_test(idx))
+
+        cfg_btn = QPushButton("Configure")
+        cfg_btn.setIcon(svg_icon("settings", M["text_secondary"], 12))
+        cfg_btn.setIconSize(QSize(12, 12))
+        cfg_btn.setStyleSheet(_btn_compact_secondary())
+        cfg_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        cfg_btn.clicked.connect(lambda _=False, idx=iid: self._open_config_drawer(idx))
+
+        foot.addWidget(primary_btn)
+        foot.addWidget(reconn_btn)
+        foot.addWidget(test_btn)
+        foot.addWidget(cfg_btn)
+        foot.addStretch()
+        cl.addLayout(foot)
+
+        self._integ_widgets[iid] = {
+            "card": card,
+            "badge": badge,
+            "acct": acct_lbl,
+            "info": info_lbl,
+            "primary_btn": primary_btn,
+            "reconn_btn": reconn_btn,
+            "test_btn": test_btn,
+            "connected": False,
+            "state": st["state"],
+        }
+        return card
+
+    def _apply_integ_filter(self, mode: str) -> None:
+        self._filter_mode = mode
+        for k, b in self._filter_btns.items():
+            act = k == mode
+            b.setStyleSheet(
+                f"QPushButton {{ background: {M['bg_elevated'] if act else 'transparent'}; "
+                f"color: {M['text_primary'] if act else M['text_secondary']}; "
+                f"border: none; border-radius: 6px; padding: 5px 12px; font-weight: {'600' if act else '500'}; }}"
+            )
+        for w in self._integ_widgets.values():
+            is_conn = bool(w["connected"])
+            w["card"].setVisible(
+                True if mode == "all" else (is_conn if mode == "connected" else not is_conn)
+            )
+
+    def _apply_integration_status(self, st: dict[str, Any]) -> None:
+        iid = st["id"]
+        w = self._integ_widgets.get(iid)
+        if not w:
+            return
+        state = st["state"]
+        connected = bool(st["connected"])
+        w["connected"] = connected
+        w["state"] = state
+
+        lbl_txt, pill_css = _badge_style(state)
+        w["badge"].setText(lbl_txt)
+        w["badge"].setStyleSheet(pill_css)
+
+        w["acct"].setText(st.get("account") or "")
+
+        checked = st.get("last_checked") or ""
+        checked_short = checked[:19].replace("T", " ") if checked else "Never verified"
+        if st.get("error"):
+            w["info"].setText(f"{st['error']}  (Last check: {checked_short})")
+            w["info"].setStyleSheet(
+                f"color: {'#FCA5A5' if state == integrations.STATE_CONNECTION_ERROR else '#FCD34D'}; "
+                "background: transparent; border: none;"
+            )
+        else:
+            sync_part = f" · Last sync: {st['last_sync'][:16].replace('T', ' ')}" if st.get("last_sync") else ""
+            w["info"].setText(f"{st.get('detail') or ''}  · Last check: {checked_short}{sync_part}".strip(" ·"))
+            w["info"].setStyleSheet(f"color: {M['text_muted']}; background: transparent; border: none;")
+
+        pbtn: QPushButton = w["primary_btn"]
+        rbtn: QPushButton = w["reconn_btn"]
+        pbtn.setEnabled(True)
+        if state == integrations.STATE_CONNECTING:
+            pbtn.setText("Connecting…")
+            pbtn.setIcon(svg_icon("refresh-cw", "#ffffff", 12))
+            pbtn.setStyleSheet(_btn_compact_secondary())
+            pbtn.setEnabled(False)
+            rbtn.hide()
+        elif connected:
+            pbtn.setText("Disconnect")
+            pbtn.setIcon(svg_icon("x", "#FCA5A5", 12))
+            pbtn.setStyleSheet(_btn_compact_danger())
+            rbtn.setText("Reconnect")
+            rbtn.show()
+        elif state in (integrations.STATE_AUTH_EXPIRED, integrations.STATE_PERMISSION_REQUIRED):
+            pbtn.setText("Reconnect")
+            pbtn.setIcon(svg_icon("refresh-cw", "#ffffff", 12))
+            pbtn.setStyleSheet(_btn_compact_primary())
+            rbtn.setText("Disconnect")
+            rbtn.show()
+        elif state == integrations.STATE_NOT_CONFIGURED:
+            pbtn.setText("Setup")
+            pbtn.setIcon(svg_icon("settings", M["text_primary"], 12))
+            pbtn.setStyleSheet(_btn_compact_secondary())
+            rbtn.hide()
+        else:
+            pbtn.setText("Connect")
+            pbtn.setIcon(svg_icon("plug", "#ffffff", 12))
+            pbtn.setStyleSheet(_btn_compact_primary())
+            rbtn.hide()
+
+        conn_count = sum(1 for item in self._integ_widgets.values() if item["connected"])
+        if self._integ_count_pill is not None:
+            self._integ_count_pill.setText(str(conn_count))
+        self._apply_integ_filter(self._filter_mode)
+
+    def _show_integ_status(self, text: str, ok: bool) -> None:
+        self._integ_status_lbl.setText(text)
+        self._integ_status_lbl.setStyleSheet(
+            f"color: {M['ok'] if ok else M['danger']}; background: transparent;"
+        )
+
+    def _on_primary_clicked(self, iid: str) -> None:
+        w = self._integ_widgets.get(iid) or {}
+        state = w.get("state")
+        if w.get("connected"):
+            self._start_disconnect(iid)
+        elif state == integrations.STATE_NOT_CONFIGURED or integrations.INTEGRATIONS_META[iid]["kind"] != "google_oauth":
+            self._open_config_drawer(iid)
+        else:
+            self._start_connect(iid)
+
+    def _on_secondary_auth_clicked(self, iid: str) -> None:
+        w = self._integ_widgets.get(iid) or {}
+        if w.get("reconn_btn") and w["reconn_btn"].text() == "Disconnect":
+            self._start_disconnect(iid)
+        else:
+            self._start_connect(iid)
+
+    def _start_connect(self, iid: str) -> None:
+        if integrations.INTEGRATIONS_META[iid]["kind"] != "google_oauth":
+            self._open_config_drawer(iid)
+            return
+        st = integrations.get_status(iid)
+        st["state"] = integrations.STATE_CONNECTING
+        st["connected"] = False
+        st["detail"] = "Opening browser for Google OAuth 2.0 consent (PKCE + state validation)…"
+        st["error"] = ""
+        self._apply_integration_status(st)
+        self._show_integ_status(f"Opening browser to authenticate {st['name']}…", True)
+
+        def _worker():
+            res = integrations.connect_google(iid)
+            self._integ_updated.emit(res)
+            ok = bool(res.get("connected"))
+            self._integ_toast.emit(
+                res.get("detail") if ok else (res.get("error") or res.get("detail") or "Connection failed."),
+                ok,
+            )
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _start_disconnect(self, iid: str) -> None:
+        self._show_integ_status(f"Revoking and disconnecting {integrations.INTEGRATIONS_META[iid]['name']}…", True)
+
+        def _worker():
+            res = integrations.disconnect(iid)
+            self._integ_updated.emit(res)
+            self._integ_toast.emit(f"{res['name']} disconnected and credentials cleared.", True)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _start_test(self, iid: str) -> None:
+        name = integrations.INTEGRATIONS_META[iid]["name"]
+        self._show_integ_status(f"Testing live API connection for {name}…", True)
+
+        def _worker():
+            res = integrations.test_connection(iid)
+            self._integ_updated.emit(res)
+            ok = bool(res.get("connected"))
+            self._integ_toast.emit(
+                f"{name}: {res.get('detail')}" if ok else f"{name} ({res['state']}): {res.get('error') or res.get('detail')}",
+                ok,
+            )
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _verify_all_clicked(self) -> None:
+        self._show_integ_status("Verifying all configured integrations against live APIs…", True)
+
+        def _worker():
+            for iid in ("google_drive", "gmail", "calendar", "whatsapp"):
+                res = integrations.test_connection(iid)
+                self._integ_updated.emit(res)
+            self._integ_toast.emit("Verification pass completed across all integrations.", True)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _clear_cfg_drawer(self) -> None:
+        while self._cfg_drawer_lay.count():
+            item = self._cfg_drawer_lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+            elif item.layout() is not None:
+                sub = item.layout()
+                while sub.count():
+                    si = sub.takeAt(0)
+                    if si.widget() is not None:
+                        si.widget().hide()
+                        si.widget().deleteLater()
+
+    def _open_config_drawer(self, iid: str) -> None:
+        if self._cfg_drawer.isVisible() and self._active_config_id == iid:
+            self._cfg_drawer.hide()
+            self._active_config_id = None
+            return
+
+        self._active_config_id = iid
+        self._clear_cfg_drawer()
+        meta = integrations.INTEGRATIONS_META[iid]
+
+        hdr_row = QHBoxLayout()
+        ttl = QLabel(f"{meta['name']} Configuration")
+        ttl.setFont(QFont(UI_FONT, 12, QFont.Weight.DemiBold))
+        ttl.setStyleSheet(f"color: {M['text_primary']}; background: transparent; border: none;")
+        close_b = QPushButton("Close")
+        close_b.setStyleSheet(_btn_secondary())
+        close_b.clicked.connect(lambda: (self._cfg_drawer.hide(), setattr(self, "_active_config_id", None)))
+        hdr_row.addWidget(ttl)
+        hdr_row.addStretch()
+        hdr_row.addWidget(close_b)
+        self._cfg_drawer_lay.addLayout(hdr_row)
+
+        hint = QLabel(meta["setup_hint"])
+        hint.setWordWrap(True)
+        hint.setFont(QFont(UI_FONT, 9))
+        hint.setStyleSheet(f"color: {M['text_secondary']}; background: transparent; border: none;")
+        self._cfg_drawer_lay.addWidget(hint)
+
+        if meta["kind"] == "google_oauth":
+            self._populate_google_drawer(iid, meta)
+        else:
+            self._populate_whatsapp_drawer()
+
+        self._cfg_drawer.show()
+
+    def _populate_google_drawer(self, iid: str, meta: dict[str, Any]) -> None:
+        from core import drive_sync
+
+        client_path = integrations.find_google_oauth_client()
+        client_row = QHBoxLayout()
+        c_lbl = QLabel(
+            f"OAuth Client JSON: {client_path.name}" if client_path else "OAuth Client JSON: Not Configured (missing)"
+        )
+        c_lbl.setFont(QFont(UI_FONT, 9))
+        c_lbl.setStyleSheet(
+            f"color: {M['ok'] if client_path else M['warn']}; background: transparent; border: none;"
+        )
+        imp_btn = QPushButton("Import OAuth Client JSON…")
+        imp_btn.setStyleSheet(_btn_secondary())
+
+        def _pick_oauth():
+            fpath, _ = QFileDialog.getOpenFileName(
+                self, "Select Google Cloud Desktop OAuth Client JSON", "", "JSON Files (*.json)"
+            )
+            if not fpath:
+                return
+            ok, msg = integrations.import_google_oauth_client(fpath)
+            self._show_integ_status(msg, ok)
+            if ok:
+                for g_id in ("google_drive", "gmail", "calendar"):
+                    self._apply_integration_status(integrations.get_status(g_id))
+                c_lbl.setText("OAuth Client JSON: credentials_google.json")
+                c_lbl.setStyleSheet(f"color: {M['ok']}; background: transparent; border: none;")
+
+        imp_btn.clicked.connect(_pick_oauth)
+        client_row.addWidget(c_lbl)
+        client_row.addStretch()
+        client_row.addWidget(imp_btn)
+        self._cfg_drawer_lay.addLayout(client_row)
+
+        scopes_lbl = QLabel("Requested OAuth Scopes: " + ", ".join(meta["scopes"]))
+        scopes_lbl.setWordWrap(True)
+        scopes_lbl.setFont(QFont(UI_FONT, 8))
+        scopes_lbl.setStyleSheet(f"color: {M['text_muted']}; background: transparent; border: none;")
+        self._cfg_drawer_lay.addWidget(scopes_lbl)
+
+        if iid == "google_drive":
+            cfg = config_manager.get_plugin_config("google_drive")
+            self._drive_folders_box = QTextEdit()
+            self._drive_folders_box.setFixedHeight(68)
+            self._drive_folders_box.setPlaceholderText("Paste Google Drive folder links or IDs (one per line)")
+            raw_f = cfg.get("folder_ids") or []
+            self._drive_folders_box.setPlainText("\n".join(raw_f) if isinstance(raw_f, list) else str(raw_f))
+            lbl_f = QLabel("Scoped Folder Links / IDs")
+            lbl_f.setStyleSheet(f"color: {M['text_secondary']}; background: transparent; border: none;")
+            self._cfg_drawer_lay.addWidget(lbl_f)
+            self._cfg_drawer_lay.addWidget(self._drive_folders_box)
+
+            opt_row = QHBoxLayout()
+            opt_row.setSpacing(12)
+            hour_in = QLineEdit(str(cfg.get("sync_hour") or "08:00"))
+            hour_in.setFixedWidth(90)
+            mb_in = QLineEdit(str(cfg.get("max_file_mb") or 20))
+            mb_in.setFixedWidth(72)
+            sum_tg = ModernToggle(bool(cfg.get("summarise", True)))
+            for t_txt, w_ctl in (("Daily Sync:", hour_in), ("Max MB:", mb_in), ("Summarise:", sum_tg)):
+                tl = QLabel(t_txt)
+                tl.setStyleSheet(f"color: {M['text_secondary']}; background: transparent; border: none;")
+                opt_row.addWidget(tl)
+                opt_row.addWidget(w_ctl)
+            opt_row.addStretch()
+            self._cfg_drawer_lay.addLayout(opt_row)
+
+            def _save_drive():
+                try:
+                    mb_val = float(mb_in.text().strip() or "20")
+                except ValueError:
+                    self._show_integ_status("Max MB must be a valid number.", False)
+                    return
+                ids = drive_sync.parse_folder_ids(self._drive_folders_box.toPlainText())
+                config_manager.save_plugin_config("google_drive", {
+                    "folder_ids": ids,
+                    "sync_hour": hour_in.text().strip() or "08:00",
+                    "max_file_mb": mb_val,
+                    "summarise": sum_tg.isChecked(),
+                })
+                self._show_integ_status(f"Google Drive config saved ({len(ids)} folder(s)).", True)
+
+            def _browse_drive_folders():
+                self._show_integ_status("Fetching folders from your Google Drive…", True)
+
+                def _bg():
+                    try:
+                        folders = integrations.drive_list_folders(max_results=20)
+                        self._drive_folders_loaded.emit(folders, "")
+                    except Exception as exc:
+                        self._drive_folders_loaded.emit([], str(exc))
+
+                threading.Thread(target=_bg, daemon=True).start()
+
+            def _sync_drive():
+                _save_drive()
+                self._show_integ_status("Syncing Google Drive folders in background…", True)
+
+                def _bg():
+                    try:
+                        res = drive_sync.sync()
+                        c = res.get("counts", {})
+                        self._integ_updated.emit(integrations.get_status("google_drive"))
+                        self._integ_toast.emit(
+                            f"Drive sync finished ({res.get('mode')}): "
+                            f"{c.get('new', 0)} new, {c.get('modified', 0)} updated, {c.get('skipped', 0)} skipped.",
+                            True,
+                        )
+                    except Exception as exc:
+                        self._integ_updated.emit(integrations.get_status("google_drive"))
+                        self._integ_toast.emit(f"Google Drive sync error: {exc}", False)
+
+                threading.Thread(target=_bg, daemon=True).start()
+
+            btn_row = QHBoxLayout()
+            for lbl, style, fn in (
+                ("Save Config", _btn_secondary(), _save_drive),
+                ("Load Drive Folders", _btn_secondary(), _browse_drive_folders),
+                ("Sync Now", _btn_primary(), _sync_drive),
+                ("Test Connection", _btn_secondary(), lambda: self._start_test("google_drive")),
+            ):
+                b = QPushButton(lbl)
+                b.setStyleSheet(style)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.clicked.connect(fn)
+                btn_row.addWidget(b)
+            btn_row.addStretch()
+            self._cfg_drawer_lay.addLayout(btn_row)
+        else:
+            btn_row = QHBoxLayout()
+            conn_b = QPushButton("Connect / Re-authorize")
+            conn_b.setStyleSheet(_btn_primary())
+            conn_b.setCursor(Qt.CursorShape.PointingHandCursor)
+            conn_b.clicked.connect(lambda _=False, idx=iid: self._start_connect(idx))
+
+            test_b = QPushButton("Test Connection")
+            test_b.setStyleSheet(_btn_secondary())
+            test_b.setCursor(Qt.CursorShape.PointingHandCursor)
+            test_b.clicked.connect(lambda _=False, idx=iid: self._start_test(idx))
+
+            disc_b = QPushButton("Disconnect")
+            disc_b.setStyleSheet(_btn_danger())
+            disc_b.setCursor(Qt.CursorShape.PointingHandCursor)
+            disc_b.clicked.connect(lambda _=False, idx=iid: self._start_disconnect(idx))
+
+            btn_row.addWidget(conn_b)
+            btn_row.addWidget(test_b)
+            btn_row.addWidget(disc_b)
+            btn_row.addStretch()
+            self._cfg_drawer_lay.addLayout(btn_row)
+
+    def _on_drive_folders_loaded(self, folders: list, err: str) -> None:
+        if err:
+            self._show_integ_status(f"Could not list Drive folders: {err}", False)
+            return
+        if not folders:
+            self._show_integ_status("No folders found in your Google Drive.", False)
+            return
+        from core import drive_sync
+        current_ids = drive_sync.parse_folder_ids(self._drive_folders_box.toPlainText())
+        clean_ids = [f["id"] for f in folders[:5]]
+        merged = list(dict.fromkeys(current_ids + clean_ids))
+        self._drive_folders_box.setPlainText("\n".join(merged))
+        self._show_integ_status(f"Loaded {len(folders)} folder(s) from Google Drive (top 5 added).", True)
+
+    def _populate_whatsapp_drawer(self) -> None:
+        cfg = config_manager.get_plugin_config("whatsapp")
+        has_tok = integrations.get_status("whatsapp")["has_token"]
+
+        def _field_row(label_txt: str, default_val: str, placeholder: str, secret: bool = False) -> QLineEdit:
+            r = QHBoxLayout()
+            r.setSpacing(12)
+            l = QLabel(label_txt)
+            l.setFixedWidth(190)
+            l.setFont(QFont(UI_FONT, 9, QFont.Weight.DemiBold))
+            l.setStyleSheet(f"color: {M['text_secondary']}; background: transparent; border: none;")
+            inp = QLineEdit(default_val)
+            inp.setPlaceholderText(placeholder)
+            if secret:
+                inp.setEchoMode(QLineEdit.EchoMode.Password)
+            r.addWidget(l)
+            r.addWidget(inp, stretch=1)
+            self._cfg_drawer_lay.addLayout(r)
+            return inp
+
+        app_id_in = _field_row("Meta App ID", str(cfg.get("app_id") or ""), "e.g. 123456789012345")
+        phone_id_in = _field_row("Business Phone Number ID *", str(cfg.get("phone_number_id") or ""), "Required from Meta WhatsApp API Setup")
+        waba_in = _field_row("WhatsApp Business Account ID", str(cfg.get("waba_id") or ""), "Optional WABA ID")
+        token_in = _field_row(
+            "Permanent Access Token *",
+            "",
+            "Stored encrypted in vault — enter new token to update" if has_tok else "Required Meta System User Bearer Token",
+            secret=True,
+        )
+        verify_in = _field_row(
+            "Webhook Verify Token",
+            "",
+            "Leave blank to keep existing verify token" if has_tok else "Custom verify token for GET /webhooks/whatsapp",
+            secret=True,
+        )
+        secret_in = _field_row(
+            "Meta App Secret (HMAC)",
+            "",
+            "Optional — used to verify X-Hub-Signature-256",
+            secret=True,
+        )
+        webhook_in = _field_row(
+            "Webhook Callback URL",
+            str(cfg.get("webhook_url") or "https://localhost:8001/webhooks/whatsapp"),
+            "https://your-domain/webhooks/whatsapp",
+        )
+        def_phone_in = _field_row(
+            "Default Recipient Phone",
+            str(cfg.get("default_phone") or ""),
+            "e.g. +917654212171",
+        )
+
+        btn_row = QHBoxLayout()
+        save_b = QPushButton("Save Credentials")
+        save_b.setStyleSheet(_btn_primary())
+        save_b.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        def _save_wa():
+            st = integrations.whatsapp_configure(
+                app_id=app_id_in.text(),
+                phone_number_id=phone_id_in.text(),
+                waba_id=waba_in.text(),
+                access_token=token_in.text(),
+                verify_token=verify_in.text(),
+                app_secret=secret_in.text(),
+                webhook_url=webhook_in.text(),
+                default_phone=def_phone_in.text(),
+            )
+            token_in.clear()
+            verify_in.clear()
+            secret_in.clear()
+            self._apply_integration_status(st)
+            self._show_integ_status(st.get("detail") or st.get("error") or st["state"], bool(st["configured"]))
+
+        save_b.clicked.connect(_save_wa)
+
+        test_b = QPushButton("Test Cloud API Connection")
+        test_b.setStyleSheet(_btn_secondary())
+        test_b.setCursor(Qt.CursorShape.PointingHandCursor)
+        test_b.clicked.connect(lambda: (_save_wa(), self._start_test("whatsapp")))
+
+        clear_b = QPushButton("Disconnect & Wipe Token")
+        clear_b.setStyleSheet(_btn_danger())
+        clear_b.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear_b.clicked.connect(lambda: self._start_disconnect("whatsapp"))
+
+        btn_row.addWidget(save_b)
+        btn_row.addWidget(test_b)
+        btn_row.addWidget(clear_b)
+        btn_row.addStretch()
+        self._cfg_drawer_lay.addLayout(btn_row)
 
     # ── 5. Memory & Context ─────────────────────────────────────────────────
     def _page_memory(self) -> QWidget:
@@ -1163,7 +2054,7 @@ class SettingsWorkspace(QWidget):
         open_btn.setStyleSheet(_btn_primary())
         open_btn.setFixedWidth(260)
         open_btn.clicked.connect(lambda: self._cb["open_memory"]() if self._cb.get("open_memory") else None)
-        self._row(lay, "Persistent Memory", "View, edit, or clear stored facts and indexed folders.", open_btn)
+        self._row(lay, "Persistent memory", "View, edit, or clear stored facts and indexed folders.", open_btn)
         lay.addWidget(status)
         lay.addStretch()
         return page
@@ -1178,7 +2069,7 @@ class SettingsWorkspace(QWidget):
         rem_btn.setStyleSheet(_btn_primary())
         rem_btn.setFixedWidth(240)
         rem_btn.clicked.connect(lambda: self._cb["open_remote"]() if self._cb.get("open_remote") else None)
-        self._row(lay, "Remote Control", "Connect your phone or tablet over the local dashboard.", rem_btn)
+        self._row(lay, "Remote control", "Connect your phone or tablet over the local dashboard.", rem_btn)
 
         sc_btn = QPushButton("Create / Refresh Desktop Shortcut")
         sc_btn.setStyleSheet(_btn_secondary())
@@ -1187,13 +2078,13 @@ class SettingsWorkspace(QWidget):
             self._cb["create_shortcut"]() if self._cb.get("create_shortcut") else None,
             status.setText("Desktop shortcut updated."),
         ))
-        self._row(lay, "Desktop Shortcut", "Install or repair the Jarvis.lnk launcher on your Desktop.", sc_btn)
+        self._row(lay, "Desktop shortcut", "Install or repair the Jarvis.lnk launcher on your Desktop.", sc_btn)
 
         auto_btn = QPushButton("Toggle Auto-Start on Login")
         auto_btn.setStyleSheet(_btn_secondary())
         auto_btn.setFixedWidth(240)
         auto_btn.clicked.connect(lambda: self._cb["toggle_autostart"]() if self._cb.get("toggle_autostart") else None)
-        self._row(lay, "Auto-Start", "Launch JARVIS automatically when you sign in.", auto_btn)
+        self._row(lay, "Auto-start", "Launch JARVIS automatically when you sign in.", auto_btn)
 
         lay.addWidget(status)
         lay.addStretch()
@@ -1208,25 +2099,26 @@ class SettingsWorkspace(QWidget):
 
         name_in = QLineEdit(config_manager.get_assistant_name())
         name_in.setFixedWidth(260)
-        self._row(lay, "Assistant Name", "Name displayed in the HUD header and spoken responses.", name_in)
+        self._row(lay, "Assistant name", "Name displayed in the HUD header and spoken responses.", name_in)
 
         user_in = QLineEdit(config_manager.get_user_name())
         user_in.setFixedWidth(260)
-        self._row(lay, "Your Name", "How JARVIS addresses you.", user_in)
+        self._row(lay, "Your name", "How JARVIS addresses you.", user_in)
 
         voice_cb = QComboBox()
         voice_cb.addItems(["Kore", "Puck", "Charon", "Fenrir", "Aoede"])
         voice_cb.setCurrentText(config_manager.get_voice())
-        voice_cb.setFixedWidth(260)
-        self._row(lay, "Voice Profile", "Gemini Live voice used for spoken output.", voice_cb)
+        voice_cb.setFixedSize(260, 36)
+        voice_cb.setStyleSheet(_input_style())
+        self._row(lay, "Voice profile", "Gemini Live voice used for spoken output.", voice_cb)
 
         think_tg = ModernToggle(config_manager.get_thinking_enabled())
         think_tg.toggled.connect(lambda v: config_manager.save_thinking_enabled(v))
-        self._row(lay, "Extended Thinking", "Allow deeper reasoning before answering complex queries.", think_tg)
+        self._row(lay, "Extended thinking", "Allow deeper reasoning before answering complex queries.", think_tg)
 
         pro_tg = ModernToggle(config_manager.get_proactive_audio_enabled())
         pro_tg.toggled.connect(lambda v: config_manager.save_proactive_audio_enabled(v))
-        self._row(lay, "Proactive Audio", "Allow JARVIS to chime in when relevant context appears.", pro_tg)
+        self._row(lay, "Proactive audio", "Allow JARVIS to chime in when relevant context appears.", pro_tg)
 
         save_btn = QPushButton("Save Assistant Preferences")
         save_btn.setStyleSheet(_btn_primary())

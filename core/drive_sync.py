@@ -122,34 +122,29 @@ def _secure_chmod(path: Path) -> None:
 
 
 def connect() -> str:
-    """Run interactive OAuth 2.0 InstalledAppFlow and store refresh token."""
-    creds_path = get_credentials_path()
-    if not creds_path.exists():
-        return (
-            f"Missing OAuth client file at {creds_path}. "
-            "Download a Desktop App OAuth client JSON from Google Cloud Console."
-        )
-    try:
-        from google_auth_oauthlib.flow import InstalledAppFlow
-    except ImportError:
-        return "google-auth-oauthlib is not installed."
-
-    flow = InstalledAppFlow.from_client_secrets_file(str(creds_path), SCOPES)
-    creds = flow.run_local_server(port=0)
-    token_path = get_token_path()
-    token_path.parent.mkdir(parents=True, exist_ok=True)
-    token_path.write_text(creds.to_json(), encoding="utf-8")
-    _secure_chmod(token_path)
-    return "Google Drive connected successfully (read-only)."
+    """Run interactive OAuth 2.0 flow (PKCE + state) via core.integrations and verify API."""
+    from core import integrations
+    res = integrations.connect_google("google_drive")
+    if res.get("connected"):
+        return res.get("detail") or "Google Drive connected and verified (read-only)."
+    return res.get("error") or res.get("detail") or "Google Drive connection did not complete."
 
 
 def _get_credentials():
+    try:
+        from core import integrations
+        return integrations._load_google_credentials("google_drive", auto_refresh=True)
+    except PermissionError:
+        raise
+    except Exception:
+        pass
+
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
     token_path = get_token_path()
     if not token_path.exists():
-        raise RuntimeError("Google Drive is not connected. Open Settings -> Plugins -> Google Drive and press Connect.")
+        raise RuntimeError("Google Drive is not connected. Open Settings -> Integrations -> Google Drive and press Connect.")
 
     creds = Credentials.from_authorized_user_file(str(token_path), SCOPES)
     if creds.expired and creds.refresh_token:
@@ -303,6 +298,8 @@ def _reindex_cache(cache_dir: Path) -> None:
 
 def sync(force_full: bool = False) -> dict[str, Any]:
     """Run an incremental (or full) sync of configured Google Drive folders."""
+    from core import integrations
+
     cfg = config_manager.get_plugin_config(NAMESPACE)
     folder_ids = set(parse_folder_ids(cfg.get("folder_ids")))
     if not folder_ids:
@@ -310,72 +307,94 @@ def sync(force_full: bool = False) -> dict[str, Any]:
 
     max_mb = float(cfg.get("max_file_mb") or 20)
     max_bytes = int(max_mb * 1024 * 1024)
-    svc = _build_service()
-
-    token = None if force_full else _load_page_token()
-    if not token:
-        start = svc.changes().getStartPageToken().execute()["startPageToken"]
-        return _full_listing(svc, start, folder_ids, max_bytes)
-
-    fields = (
-        "nextPageToken,newStartPageToken,"
-        "changes(fileId,removed,file(id,name,mimeType,parents,modifiedTime,md5Checksum,size,trashed))"
-    )
-    changed: list[dict[str, Any]] = []
-    new_token = token
     try:
-        req = svc.changes().list(pageToken=token, includeRemoved=True, fields=fields)
-        while req is not None:
-            page = req.execute()
-            changed.extend(page.get("changes", []))
-            new_token = page.get("newStartPageToken", new_token)
-            req = svc.changes().list_next(req, page)
-    except Exception as exc:
-        if "410" in str(exc):
+        svc = _build_service()
+
+        token = None if force_full else _load_page_token()
+        if not token:
             start = svc.changes().getStartPageToken().execute()["startPageToken"]
-            return _full_listing(svc, start, folder_ids, max_bytes)
+            res = _full_listing(svc, start, folder_ids, max_bytes)
+            c = res["counts"]
+            integrations.record_drive_sync_result(
+                True,
+                f"Full sync completed: {c['new']} file(s) synced, {c['skipped']} skipped.",
+            )
+            return res
+
+        fields = (
+            "nextPageToken,newStartPageToken,"
+            "changes(fileId,removed,file(id,name,mimeType,parents,modifiedTime,md5Checksum,size,trashed))"
+        )
+        changed: list[dict[str, Any]] = []
+        new_token = token
+        try:
+            req = svc.changes().list(pageToken=token, includeRemoved=True, fields=fields)
+            while req is not None:
+                page = req.execute()
+                changed.extend(page.get("changes", []))
+                new_token = page.get("newStartPageToken", new_token)
+                req = svc.changes().list_next(req, page)
+        except Exception as exc:
+            if "410" in str(exc):
+                start = svc.changes().getStartPageToken().execute()["startPageToken"]
+                res = _full_listing(svc, start, folder_ids, max_bytes)
+                c = res["counts"]
+                integrations.record_drive_sync_result(
+                    True,
+                    f"Full sync completed: {c['new']} file(s) synced, {c['skipped']} skipped.",
+                )
+                return res
+            raise
+
+        # Bookmark first, work second.
+        _save_page_token(new_token)
+
+        manifest = _load_manifest()
+        todo = _diff_changes(changed, manifest, folder_ids)
+        cache_dir = get_cache_dir()
+
+        fetched: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+        for fmeta in todo["new"] + todo["modified"]:
+            res = _fetch_file(svc, fmeta, cache_dir, max_bytes)
+            if res["status"] == "ok":
+                manifest[fmeta["id"]] = res
+                fetched.append(res)
+            else:
+                skipped.append(res)
+
+        for dmeta in todo["deleted"]:
+            fid = dmeta["id"]
+            local_path = dmeta.get("local_path")
+            if local_path and Path(local_path).exists():
+                try:
+                    Path(local_path).unlink()
+                except OSError:
+                    pass
+            manifest.pop(fid, None)
+
+        _save_manifest(manifest)
+        _reindex_cache(cache_dir)
+        out = {
+            "mode": "incremental",
+            "counts": {
+                "new": len(todo["new"]),
+                "modified": len(todo["modified"]),
+                "deleted": len(todo["deleted"]),
+                "skipped": len(skipped),
+            },
+            "files": fetched,
+            "skipped": skipped,
+        }
+        c = out["counts"]
+        integrations.record_drive_sync_result(
+            True,
+            f"Incremental sync completed: {c['new']} new, {c['modified']} updated, {c['deleted']} deleted.",
+        )
+        return out
+    except Exception as exc:
+        integrations.record_drive_sync_result(False, "Sync failed.", error=str(exc))
         raise
-
-    # Bookmark first, work second.
-    _save_page_token(new_token)
-
-    manifest = _load_manifest()
-    todo = _diff_changes(changed, manifest, folder_ids)
-    cache_dir = get_cache_dir()
-
-    fetched: list[dict[str, Any]] = []
-    skipped: list[dict[str, Any]] = []
-    for fmeta in todo["new"] + todo["modified"]:
-        res = _fetch_file(svc, fmeta, cache_dir, max_bytes)
-        if res["status"] == "ok":
-            manifest[fmeta["id"]] = res
-            fetched.append(res)
-        else:
-            skipped.append(res)
-
-    for dmeta in todo["deleted"]:
-        fid = dmeta["id"]
-        local_path = dmeta.get("local_path")
-        if local_path and Path(local_path).exists():
-            try:
-                Path(local_path).unlink()
-            except OSError:
-                pass
-        manifest.pop(fid, None)
-
-    _save_manifest(manifest)
-    _reindex_cache(cache_dir)
-    return {
-        "mode": "incremental",
-        "counts": {
-            "new": len(todo["new"]),
-            "modified": len(todo["modified"]),
-            "deleted": len(todo["deleted"]),
-            "skipped": len(skipped),
-        },
-        "files": fetched,
-        "skipped": skipped,
-    }
 
 
 def purge() -> str:
@@ -388,11 +407,18 @@ def purge() -> str:
 
 
 def status() -> dict[str, Any]:
-    """Return current Drive plugin status."""
+    """Return current Drive plugin status backed by real integration state."""
+    from core import integrations
     cfg = config_manager.get_plugin_config(NAMESPACE)
     manifest = _load_manifest()
+    st = integrations.get_status(NAMESPACE)
     return {
-        "connected": get_token_path().exists(),
+        "connected": bool(st["connected"]),
+        "state": st["state"],
+        "account": st["account"],
+        "last_checked": st["last_checked"],
+        "last_sync": st["last_sync"],
+        "error": st["error"],
         "folders": parse_folder_ids(cfg.get("folder_ids")),
         "cached_files": len(manifest),
         "has_page_token": bool(_load_page_token()),

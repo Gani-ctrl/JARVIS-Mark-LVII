@@ -40,9 +40,8 @@ except ImportError:
 
 
 def _base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+    from memory.config_manager import get_base_dir
+    return get_base_dir()
 
 
 _BASE        = _base_dir()

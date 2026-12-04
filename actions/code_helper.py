@@ -7,23 +7,19 @@ from pathlib import Path
 
 
 def get_base_dir():
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+    from memory.config_manager import get_base_dir as _cm_base_dir
+    return _cm_base_dir()
 
 BASE_DIR           = get_base_dir()
 API_CONFIG_PATH    = BASE_DIR / "config" / "api_keys.json"
 DESKTOP            = Path.home() / "Desktop"
 MAX_BUILD_ATTEMPTS = 3
-# Model choice lives in core/gemini.py, and so does the timeout and the
-# fallback ladder. Writing a model name here is what left this file hanging
-# forever whenever that one alias was unwell.
 from core import gemini
 
 
 def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
+    from memory.config_manager import get_gemini_key
+    return get_gemini_key() or ""
 
 
 def _get_gemini(tier: str = gemini.SMART):

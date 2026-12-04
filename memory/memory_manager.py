@@ -7,6 +7,9 @@ import sys
 
 
 def get_base_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        from core.paths import get_data_dir
+        return get_data_dir()
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
     return Path(__file__).resolve().parent.parent

@@ -73,7 +73,8 @@ from pathlib import Path
 from typing import Optional
 
 if getattr(sys, "frozen", False):
-    _BASE = Path(sys.executable).parent
+    from core.paths import get_data_dir
+    _BASE = get_data_dir()
 else:
     _BASE = Path(__file__).resolve().parent.parent
 
@@ -322,11 +323,18 @@ def _cooling(model: str) -> bool:
 
 
 def api_key(refresh: bool = False) -> str:
-    """The Gemini key from config/api_keys.json. Cached; never raises."""
+    """The Gemini key from encrypted vault (via config_manager). Cached; never raises."""
     global _cached_key
     with _key_lock:
         if _cached_key is not None and not refresh:
             return _cached_key
+        try:
+            from memory.config_manager import get_gemini_key
+            _cached_key = str(get_gemini_key() or "")
+            if _cached_key:
+                return _cached_key
+        except Exception:
+            pass
         try:
             data = json.loads(_KEY_FILE.read_text(encoding="utf-8"))
             _cached_key = str(data.get("gemini_api_key") or "")

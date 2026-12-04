@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from core import drive_sync, gemini
+from core import drive_sync, gemini, integrations
 from memory import config_manager
 
 PLUGIN = {
@@ -213,8 +213,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
 
         if action == "status":
             st = drive_sync.status()
+            state_lbl = st.get("state") or ("Connected" if st["connected"] else "Not Connected")
             return (
-                f"Google Drive is {'connected' if st['connected'] else 'not connected'}. "
+                f"Google Drive is {state_lbl.lower() if state_lbl.lower() != 'connected' else 'connected'}. "
                 f"{len(st['folders'])} folder(s) configured, {st['cached_files']} file(s) cached."
             )
 

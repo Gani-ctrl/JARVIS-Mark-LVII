@@ -37,7 +37,8 @@ try:
 except Exception:
     pass
 
-BASE_DIR    = Path(__file__).resolve().parent.parent
+from memory import config_manager as _cm
+BASE_DIR    = _cm.get_base_dir()
 STATIC_DIR  = Path(__file__).parent / "static"
 # The port people TYPE, and the port the app actually runs on.
 #
@@ -74,9 +75,7 @@ UPLOADS_DIR = _make_uploads_dir()
 
 def _get_gemini_key() -> str | None:
     try:
-        import json as _json
-        with open(BASE_DIR / "config" / "api_keys.json", "r", encoding="utf-8") as f:
-            return _json.load(f).get("gemini_api_key")
+        return _cm.get_gemini_key()
     except Exception:
         return None
 
@@ -988,6 +987,36 @@ class DashboardServer:
             if self._wake_callback:
                 self._wake_callback()
             return JSONResponse({"ok": True})
+
+        @app.get("/webhooks/whatsapp")
+        async def whatsapp_webhook_verify(req: Request):
+            from fastapi.responses import PlainTextResponse
+            from core import integrations
+            qp = req.query_params
+            mode = qp.get("hub.mode", "")
+            token = qp.get("hub.verify_token", "")
+            challenge = qp.get("hub.challenge", "")
+            ok, res = integrations.whatsapp_verify_webhook(mode, token, challenge)
+            if ok:
+                return PlainTextResponse(res, status_code=200)
+            return JSONResponse({"error": res}, status_code=403)
+
+        @app.post("/webhooks/whatsapp")
+        async def whatsapp_webhook_receive(req: Request):
+            from core import integrations
+            raw = await req.body()
+            sig = req.headers.get("x-hub-signature-256", "")
+            if not integrations.whatsapp_verify_signature(raw, sig):
+                return JSONResponse({"error": "Invalid webhook signature"}, status_code=403)
+            try:
+                payload = await req.json()
+            except Exception:
+                return JSONResponse({"error": "Invalid JSON"}, status_code=400)
+            events = integrations.whatsapp_parse_webhook(payload)
+            for ev in events:
+                if ev.get("text"):
+                    await self.broadcast({"type": "sys", "text": f"WhatsApp ({ev['from']}): {ev['text'][:160]}"})
+            return JSONResponse({"ok": True, "events": len(events)})
 
         # ── Phone mic real-time audio → Gemini Live ──────────────────────────
 

@@ -2,11 +2,11 @@
 ; Made by Mohit Raj — Based on Mark-LVII by FatihMakes (CC BY-NC 4.0)
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.5.0"
+  #define MyAppVersion "0.6.0"
 #endif
 
-#define MyAppName "Jarvis"
-#define MyAppFullName "Jarvis (Mark LVII)"
+#define MyAppName "JARVIS"
+#define MyAppFullName "JARVIS — MARK LVII"
 #define MyAppPublisher "Mohit Raj"
 #define MyAppURL "https://github.com/mohitraj8503/Mark-LVII-Jarvis"
 #define MyAppExeName "Jarvis.exe"
@@ -26,8 +26,10 @@ AllowNoIcons=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=Jarvis-Setup-{#MyAppVersion}
-SetupIconFile=..\config\jarvis.ico
+OutputBaseFilename=JARVIS-Setup
+SetupIconFile=..\assets\icons\jarvis.ico
+WizardImageFile=..\installer\wizard_large.bmp
+WizardSmallImageFile=..\installer\wizard_small.bmp
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
 SolidCompression=yes
@@ -50,9 +52,9 @@ Name: "startupicon"; Description: "Start Jarvis automatically when Windows start
 Source: "..\dist\Jarvis\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\config\jarvis.ico"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\assets\icons\jarvis.ico"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\config\jarvis.ico"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\assets\icons\jarvis.ico"; Tasks: desktopicon
 Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: startupicon
 
 [Run]

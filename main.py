@@ -118,13 +118,14 @@ from core.wake_word            import (
 WAKE_SLEEP_TIMEOUT = 120.0   # seconds (2 minutes)
 
 def get_base_dir():
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent
+    from memory.config_manager import get_base_dir as _cm_base_dir
+    return _cm_base_dir()
+
 
 BASE_DIR        = get_base_dir()
 API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
-PROMPT_PATH     = BASE_DIR / "core" / "prompt.txt"
+from core.paths import resource_path as _resource_path
+PROMPT_PATH     = _resource_path("core/prompt.txt")
 # The conversation's model. A NAME, not a decision: the ladder lives in
 # core/gemini.py and this is only whichever rung is currently in use, kept here
 # as a module attribute because plugins read it (chat_takeover asks main for it
@@ -351,8 +352,8 @@ def _render_prompt(template: str, values: dict) -> str:
 
 
 def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
+    from memory.config_manager import get_gemini_key
+    return get_gemini_key() or ""
 
 
 def _load_system_prompt() -> str:
@@ -383,10 +384,24 @@ def _is_repeat_chunk(txt: str, buf: list) -> bool:
     joined = " ".join(buf)
     return txt in joined
 
-def _clean_transcript(text: str) -> str:    
+_FOREIGN_SCRIPT_RE = re.compile(
+    r"[\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF"
+    r"\u0E00-\u0E7F\u0980-\u09FF\u0A00-\u0A7F\u0B80-\u0BFF\u0C00-\u0C7F]"
+)
+
+
+def _clean_transcript(text: str) -> str:
     text = _CTRL_RE.sub("", text)
-    text = re.sub(r"[\x00-\x08\x0b-\x1f]", "", text)
-    return text.strip()
+    text = re.sub(r"[\x00-\x08\x0b-\x1f]", "", text).strip()
+    if not text:
+        return ""
+    # Drop noisy audio hallucinations in unrelated foreign scripts.
+    if _FOREIGN_SCRIPT_RE.search(text):
+        foreign_n = len(_FOREIGN_SCRIPT_RE.findall(text))
+        if foreign_n >= max(2, len(text) // 4):
+            return ""
+        text = _FOREIGN_SCRIPT_RE.sub("", text).strip()
+    return text
 
 TOOL_DECLARATIONS = [
     # ── Inline tools ─────────────────────────────────────────────────────────
@@ -601,7 +616,8 @@ class JarvisLive:
         # reconnect: a dropped connection is not news about Wayland.
         self._platform_notes_shown = False
         self.ui             = ui
-        self._asst_name     = "JARVI    S"   # updated each session from config
+        self._asst_name     = "JARVIS"   # updated each session from config
+        self._pending_voice_greeting: str | None = None
         self.session              = None
         self.audio_in_queue       = None
         self.out_queue            = None
@@ -912,6 +928,7 @@ class JarvisLive:
         is that it restores the voice with it — which would make the picker
         appear to do nothing. Losing context here is acceptable because changing
         voice is a deliberate, rare act; losing it on a dropped packet was not."""
+        self._pending_voice_greeting = get_voice()
         self.request_reconnect(keep_context=False, reason="new voice")
 
     def _on_audio_device_change(self):
@@ -1200,7 +1217,7 @@ class JarvisLive:
         parts.append(sys_prompt)
         parts.append(
             "STRICT LANGUAGE & BEHAVIOR RULES:\n"
-            "- Speak and understand ONLY English or Hindi/Hinglish. Never reply in Spanish or any other language.\n"
+            "- Speak, transcribe, and understand ONLY English or Hinglish/Hindi (prefer English Latin script). Never reply or transcribe in Spanish, Arabic, Chinese, Russian, Tamil, Bengali, or any other language.\n"
             "- If the user's audio is unclear, background noise, or just 'Hey Jarvis', reply briefly ('Yes, how can I help?') or stay quiet — never invent random topics or speak unprompted.\n"
             "- When the user asks to open the camera, keep the camera stream open and describe the live feed as things happen until they ask to close it."
         )
@@ -2487,6 +2504,26 @@ class JarvisLive:
                         self._awake = True
                         self.ui.set_state("LISTENING")
                         self.ui.write_log("SYS: JARVIS online.")
+
+                    if self._pending_voice_greeting:
+                        vname = self._pending_voice_greeting
+                        self._pending_voice_greeting = None
+                        try:
+                            await session.send_client_content(
+                                turns={
+                                    "role": "user",
+                                    "parts": [{
+                                        "text": (
+                                            f"[VOICE_SWITCHED] You are now speaking in the '{vname}' voice. "
+                                            f"Introduce yourself briefly in this new voice, mention '{vname}', "
+                                            "and ask the user if they are comfortable with this voice or want to try another one."
+                                        )
+                                    }],
+                                },
+                                turn_complete=True,
+                            )
+                        except Exception:
+                            pass
 
                     # What this machine will not permit, said once, on screen.
                     #

@@ -1,54 +1,234 @@
 import json
+import os
 import sys
 from pathlib import Path
 
+
 def get_base_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        from core.paths import get_data_dir
+        return get_data_dir()
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
     return Path(__file__).resolve().parent.parent
 
+
 BASE_DIR    = get_base_dir()
 CONFIG_DIR  = BASE_DIR / "config"
 CONFIG_FILE = CONFIG_DIR / "api_keys.json"
+SECRETS_DIR = CONFIG_DIR / "secrets"
+
 
 def ensure_config_dir() -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 
+
 def config_exists() -> bool:
-    return CONFIG_FILE.exists()
+    return CONFIG_FILE.exists() or _gemini_secret_exists()
+
+
+# ── Encrypted Windows DPAPI Credential Storage for Gemini API Key ─────────────
+
+class _GeminiVault:
+    """Stores the user's Gemini API key encrypted at rest under Windows DPAPI."""
+
+    def __init__(self) -> None:
+        self._dpapi = None
+        if os.name == "nt":
+            try:
+                import win32crypt  # type: ignore
+                self._dpapi = win32crypt
+            except Exception:
+                self._dpapi = None
+
+    def backend_name(self) -> str:
+        return "Windows DPAPI" if self._dpapi is not None else "Fernet Encrypted Vault"
+
+    def _fernet(self):
+        from cryptography.fernet import Fernet
+
+        sdir = get_base_dir() / "config" / "secrets"
+        sdir.mkdir(parents=True, exist_ok=True)
+        kpath = sdir / ".master.key"
+        if kpath.exists():
+            raw_k = kpath.read_bytes().strip()
+        else:
+            raw_k = Fernet.generate_key()
+            kpath.write_bytes(raw_k)
+            if os.name != "nt":
+                try:
+                    os.chmod(kpath, 0o600)
+                except OSError:
+                    pass
+        return Fernet(raw_k)
+
+    def _paths(self) -> tuple[Path, Path]:
+        sdir = get_base_dir() / "config" / "secrets"
+        return sdir / "gemini.dpapi", sdir / "gemini.enc"
+
+    def save(self, api_key: str) -> None:
+        sdir = get_base_dir() / "config" / "secrets"
+        sdir.mkdir(parents=True, exist_ok=True)
+        dp, ep = self._paths()
+        raw = api_key.strip().encode("utf-8")
+        if self._dpapi is not None:
+            blob = self._dpapi.CryptProtectData(raw, "JARVIS:gemini_api_key", None, None, None, 0)
+            dp.write_bytes(blob)
+            if ep.exists():
+                ep.unlink(missing_ok=True)
+        else:
+            token = self._fernet().encrypt(raw)
+            ep.write_bytes(token)
+            if os.name != "nt":
+                try:
+                    os.chmod(ep, 0o600)
+                except OSError:
+                    pass
+
+    def load(self) -> str | None:
+        dp, ep = self._paths()
+        try:
+            if self._dpapi is not None and dp.exists():
+                _, plain = self._dpapi.CryptUnprotectData(dp.read_bytes(), None, None, None, 0)
+                val = plain.decode("utf-8").strip()
+                return val or None
+            if ep.exists():
+                plain = self._fernet().decrypt(ep.read_bytes())
+                val = plain.decode("utf-8").strip()
+                return val or None
+        except Exception:
+            return None
+        return None
+
+    def delete(self) -> None:
+        dp, ep = self._paths()
+        for p in (dp, ep):
+            try:
+                if p.exists():
+                    p.unlink()
+            except OSError:
+                pass
+
+    def exists(self) -> bool:
+        dp, ep = self._paths()
+        return dp.is_file() or ep.is_file()
+
+
+_gemini_vault = _GeminiVault()
+
+
+def _gemini_secret_exists() -> bool:
+    return _gemini_vault.exists()
+
+
+def gemini_vault_backend() -> str:
+    return _gemini_vault.backend_name()
+
 
 def save_api_keys(gemini_api_key: str) -> None:
-    ensure_config_dir()
+    """Encrypt and store the user's Gemini API key, stripping any plaintext copy from JSON."""
+    clean = (gemini_api_key or "").strip()
+    if not clean:
+        delete_gemini_key()
+        return
 
+    _gemini_vault.save(clean)
+
+    ensure_config_dir()
     data: dict = {}
     if CONFIG_FILE.exists():
         try:
             data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
         except Exception:
             data = {}
+    data.pop("gemini_api_key", None)
+    data.setdefault("os_system", "windows" if os.name == "nt" else sys.platform)
+    CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
-    data["gemini_api_key"] = gemini_api_key.strip()
 
-    CONFIG_FILE.write_text(
-        json.dumps(data, indent=2),
-        encoding="utf-8"
-    )
+def delete_gemini_key() -> None:
+    """Safely remove stored Gemini API key from secure vault and JSON."""
+    _gemini_vault.delete()
+    if CONFIG_FILE.exists():
+        try:
+            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and "gemini_api_key" in data:
+                data.pop("gemini_api_key", None)
+                CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
 
 def load_api_keys() -> dict:
     if not CONFIG_FILE.exists():
         return {}
     try:
-        return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except Exception as e:
-        print(f"❌ Failed to load api_keys.json: {e}")
+        print(f"Failed to load api_keys.json: {e}")
         return {}
 
+
 def get_gemini_key() -> str | None:
-    return load_api_keys().get("gemini_api_key")
+    """Retrieve Gemini API key from DPAPI vault; migrates any legacy plaintext key once."""
+    val = _gemini_vault.load()
+    if val:
+        return val
+    legacy = str(load_api_keys().get("gemini_api_key") or "").strip()
+    if legacy:
+        save_api_keys(legacy)
+        return legacy
+    return None
+
 
 def is_configured() -> bool:
     key = get_gemini_key()
-    return bool(key and len(key) > 15)
+    return bool(key and len(key.strip()) > 15)
+
+
+def verify_gemini_api_key(api_key: str) -> tuple[str, bool, str]:
+    """Perform a harmless live Gemini API request to verify key validity without leaking secrets.
+
+    Returns (status_label, ok, detail_message).
+    """
+    clean = (api_key or "").strip()
+    if not clean:
+        return "Invalid API Key.", False, "Please enter a Gemini API key."
+
+    def _scrub(text: str) -> str:
+        return text.replace(clean, "[REDACTED]") if clean else text
+
+    try:
+        from google import genai
+        from google.genai import types as gtypes
+
+        client = genai.Client(
+            api_key=clean,
+            http_options=gtypes.HttpOptions(timeout=12_000),
+        )
+        pager = client.models.list(config={"page_size": 1})
+        # Iterate at most 1 item to confirm actual authenticated API access
+        model_name = ""
+        for m in pager:
+            model_name = str(getattr(m, "name", "") or "")
+            break
+        suffix = f" ({model_name.split('/')[-1]} reachable)" if model_name else ""
+        return "Connected Successfully.", True, f"Authenticated with Google Gemini API{suffix}."
+    except Exception as exc:
+        msg = _scrub(str(exc))
+        low = msg.lower()
+        if any(k in low for k in ("api_key_invalid", "api key not valid", "invalid api key", "401", "unauthenticated")):
+            return "Invalid API Key.", False, "Google Gemini rejected this API key. Check it in Google AI Studio."
+        if any(k in low for k in ("permission_denied", "403", "restricted", "referrer", "blocked")):
+            return "API Access Restricted.", False, "This key lacks access or is restricted by API/IP rules."
+        if any(k in low for k in ("resource_exhausted", "429", "quota", "billing")):
+            return "Quota or Billing Issue.", False, "Gemini quota limit or billing issue detected for this key."
+        if any(k in low for k in ("503", "500", "unavailable", "overloaded")):
+            return "Service Unavailable.", False, "Google Gemini service is temporarily unavailable."
+        if any(k in low for k in ("timeout", "timed out", "getaddrinfo", "connection", "network", "dns", "ssl")):
+            return "Network Error.", False, "Could not reach Google Gemini API. Check your internet connection."
+        return "Invalid API Key.", False, f"Verification failed: {msg[:180]}"
 
 
 def get_assistant_name() -> str:
@@ -550,3 +730,29 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
 
     data["providers"] = block
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
+
+
+def get_ui_color(default: str = "#7770ea") -> str:
+    """Return the persisted holographic accent hex color, or `default`."""
+    raw = str(load_api_keys().get("ui_color") or "").strip()
+    if raw.startswith("#") and len(raw) == 7:
+        try:
+            int(raw[1:], 16)
+            return raw.lower()
+        except ValueError:
+            pass
+    return default.lower()
+
+
+def save_ui_color(hex_color: str) -> None:
+    """Persist the chosen holographic accent color safely via _patch_config."""
+    val = str(hex_color or "").strip().lower()
+    if val and val.startswith("#") and len(val) == 7:
+        try:
+            int(val[1:], 16)
+        except ValueError:
+            return
+    else:
+        val = ""
+    _patch_config(ui_color=val)
+

@@ -32,7 +32,8 @@ _SENT_END = re.compile(r'(?<=[.!?])\s+|(?<=\n)\s*\n')
 
 def get_base_dir() -> Path:
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
+        from core.paths import get_data_dir
+        return get_data_dir()
     return Path(__file__).resolve().parent.parent
 
 

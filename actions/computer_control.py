@@ -37,9 +37,8 @@ pyautogui = LazyModule("pyautogui", _configure_pyautogui)
 pyperclip = LazyModule("pyperclip")
 
 def _base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+    from memory.config_manager import get_base_dir
+    return get_base_dir()
 
 
 _BASE         = _base_dir()
@@ -62,7 +61,8 @@ def _get_os() -> str:
 
 
 def _get_api_key() -> str:
-    return _load_config().get("gemini_api_key", "")
+    from memory.config_manager import get_gemini_key
+    return get_gemini_key() or ""
 
 _SAFE_SCREENSHOT_ROOTS = (
     Path.home(),
