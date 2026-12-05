@@ -36,14 +36,14 @@ flowchart LR
 </p>
 <p align="center">
   <img src="docs/screenshots/wizard.png" alt="Welcome to JARVIS — Onboarding Wizard" width="48%" />
-  <img src="docs/screenshots/engine.png" alt="AI Engine &amp; Models" width="48%" />
-</p>
-<p align="center">
-  <img src="docs/screenshots/appearance.png" alt="Appearance &amp; Hologram Accent" width="48%" />
-  <img src="docs/screenshots/memory.png" alt="Memory &amp; Context" width="48%" />
-</p>
-<p align="center">
   <img src="docs/screenshots/ready.png" alt="JARVIS Is Ready — DPAPI Verified" width="48%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/engine.png" alt="AI Engine &amp; Models" width="48%" />
+  <img src="docs/screenshots/appearance.png" alt="Appearance &amp; Hologram Accent" width="48%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/memory.png" alt="Memory &amp; Context" width="48%" />
 </p>
 
 ---
@@ -106,5 +106,5 @@ python main.py
 ---
 
 <p align="center">
-  Made by <strong>Mohit Raj</strong> · Based on <a href="https://github.com/FatihMakes/Mark-LVII">Mark-LVII</a> (CC BY-NC 4.0)
+  Made by <strong>Mohit Raj</strong> · Initially forked from <a href="https://github.com/FatihMakes/Mark-LVII">FatihMakes/Mark-LVII</a> (CC BY-NC 4.0) and enhanced for Windows.
 </p>
