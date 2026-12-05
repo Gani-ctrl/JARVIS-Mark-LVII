@@ -42,6 +42,9 @@ flowchart LR
   <img src="docs/screenshots/appearance.png" alt="Appearance &amp; Hologram Accent" width="48%" />
   <img src="docs/screenshots/memory.png" alt="Memory &amp; Context" width="48%" />
 </p>
+<p align="center">
+  <img src="docs/screenshots/ready.png" alt="JARVIS Is Ready — DPAPI Verified" width="48%" />
+</p>
 
 ---
 
