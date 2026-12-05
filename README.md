@@ -109,12 +109,11 @@ python main.py
 
 ## What's New & Improved (Beyond Original Base)
 
-- **Modern Dark Holographic UI & Theme Engine**: Redesigned PyQt6 shell (`gui/modern_shell.py`), custom Indigo (`#7770ea`) theme, crash-free live Hue Wheel accent picker (`gui/color_picker.py`), `What Can I Do?` capabilities showcase, Developer Support quick-links, and real-time system telemetry (CPU, RAM, GPU, Temp, Disk).
-- **Windows-First Packaging & Branding**: Per-user `JARVIS-Setup.exe` (Inno Setup + PyInstaller onedir) with multi-resolution `jarvis.ico` (`16`–`256`), `AppUserModelID` taskbar grouping, and zero manual Python/Node setup.
-- **DPAPI Onboarding & Secret Security**: 4-screen `OnboardingWizard` (`gui/onboarding.py`) with live Gemini API key verification, Windows DPAPI encrypted key storage in `%APPDATA%\Jarvis`, and Limited Mode fallback.
-- **Real OAuth2 Integrations (`core/integrations.py`)**: Replaced all default-ON fake toggles with an explicit `Not Connected -> Connecting -> Connected -> Enabled` lifecycle, live API/identity verification, and real Disconnect/Revoke for Gmail, Google Drive, Google Calendar, and WhatsApp.
-- **Release-Blocking Authenticode Pipeline**: Updated `.github/workflows/windows-release.yml` with inner-then-outer `signtool` + `signtool verify /pa /v` verification and `SHA256SUMS.txt` checksums.
-- **Full Desktop & Media Automation**: Bundled `pyautogui`, `pyperclip`, `pywinauto`, `mss`, `cv2`, and `yt-dlp` in `jarvis.spec` for in-app YouTube playback and Windows screen/UI automation.
+- **30-Second Windows Install (Zero Setup)**: End users no longer need to install Python, configure virtual environments, or edit config files — just download `JARVIS-Setup.exe`, install, and launch.
+- **Guided First-Run Onboarding & Encrypted Keys**: Replaced manual JSON key editing with a 4-step setup wizard that verifies your Gemini API key live and encrypts it locally on Windows.
+- **Honest, Account-Verified Integrations**: Eliminated misleading "always-on" toggles — Gmail, Google Drive, Google Calendar, and WhatsApp now clearly separate account authentication from usage permissions.
+- **Richer, Crash-Free Holographic HUD**: Upgraded the interface with a refined dark theme, crash-free live Hue Wheel accent customization, a `What Can I Do?` capability guide, and instant Developer Support links.
+- **Working Desktop & In-App YouTube Out of the Box**: Packaged all required automation and media components directly into the Windows app so screen control, typing, and in-app YouTube playback work immediately after installation.
 
 <p align="center">
   Made by <strong>Mohit Raj</strong> · Initially forked from <a href="https://github.com/FatihMakes/Mark-LVII">FatihMakes/Mark-LVII</a> (CC BY-NC 4.0) and extensively upgraded.
