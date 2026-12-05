@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Mark-LVII-Jarvis"
+abstract: "A personalized fork of FatihMakes/Mark-LVII — a Python desktop AI voice assistant and automation agent with PyQt6 HUD, Gemini Live / local LLM support, Whisper STT, Piper TTS, and extensible plugins."
+authors:
+  - alias: "mohitraj8503"
+repository-code: "https://github.com/mohitraj8503/Mark-LVII-Jarvis"
+license: "CC-BY-NC-4.0"
+keywords:
+  - jarvis
+  - ai-assistant
+  - voice-assistant
+  - desktop-automation
+  - python
+  - gemini
+  - ollama
+references:
+  - type: software
+    title: "Mark-LVII"
+    authors:
+      - alias: "FatihMakes"
+    repository-code: "https://github.com/FatihMakes/Mark-LVII"
+    license: "CC-BY-NC-4.0"

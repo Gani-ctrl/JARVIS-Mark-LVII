@@ -1,0 +1,19 @@
+{
+  "channel": "stable",
+  "auto_check": true,
+  "auto_download": true,
+  "auto_install": false,
+  "last_check": null,
+  "last_success": null,
+  "previous_version": null,
+  "restart_required": false,
+  "history": [
+    {
+      "timestamp": "2026-12-05T16:32:02.333075+00:00",
+      "version": "0.6.0",
+      "status": "rolled_back",
+      "restored_version": "0.6.0",
+      "reason": "User requested downgrade"
+    }
+  ]
+}

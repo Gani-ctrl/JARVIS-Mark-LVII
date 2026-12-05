@@ -1,0 +1,228 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Read VERSION
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller pip-licenses
+
+      - name: Generate THIRD_PARTY_LICENSES.txt
+        run: |
+          pip-licenses --format=plain-vertical --with-license-file --no-license-path --output-file=THIRD_PARTY_LICENSES.txt
+
+      - name: Run provider tests and --self-test
+        run: |
+          python providers/_tests.py
+          python main.py --self-test
+
+      - name: Build onedir bundle with PyInstaller
+        run: |
+          pyinstaller jarvis.spec --noconfirm
+
+      - name: Sign inner executables & DLLs (Authenticode)
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_THUMBPRINT: ${{ secrets.WINDOWS_SIGN_THUMBPRINT }}
+          WINDOWS_SIGN_PFX_B64: ${{ secrets.WINDOWS_SIGN_PFX_B64 }}
+          WINDOWS_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+          WINDOWS_SIGN_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGN_TIMESTAMP_URL }}
+        run: |
+          $ts = if ($env:WINDOWS_SIGN_TIMESTAMP_URL) { $env:WINDOWS_SIGN_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe not found in Windows SDK" }
+
+          $targets = @("dist\Jarvis\Jarvis.exe")
+          if ($env:WINDOWS_SIGN_THUMBPRINT) {
+            foreach ($t in $targets) {
+              & $signtool sign /fd SHA256 /tr $ts /td SHA256 /sha1 $env:WINDOWS_SIGN_THUMBPRINT $t
+              if ($LASTEXITCODE -ne 0) { throw "Inner signing failed for $t" }
+              & $signtool verify /pa /v $t
+              if ($LASTEXITCODE -ne 0) { throw "Inner signature verification failed for $t" }
+            }
+          } elseif ($env:WINDOWS_SIGN_PFX_B64 -and $env:WINDOWS_SIGN_PFX_PASSWORD) {
+            $pfxPath = "$env:RUNNER_TEMP\codesign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_B64))
+            try {
+              foreach ($t in $targets) {
+                & $signtool sign /fd SHA256 /tr $ts /td SHA256 /f $pfxPath /p $env:WINDOWS_SIGN_PFX_PASSWORD $t
+                if ($LASTEXITCODE -ne 0) { throw "Inner signing failed for $t" }
+                & $signtool verify /pa /v $t
+                if ($LASTEXITCODE -ne 0) { throw "Inner signature verification failed for $t" }
+              }
+            } finally {
+              Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            }
+          } else {
+            throw "Release blocked: No CA-issued code-signing certificate configured (set WINDOWS_SIGN_THUMBPRINT or WINDOWS_SIGN_PFX_B64 + WINDOWS_SIGN_PFX_PASSWORD)."
+          }
+
+      - name: Install Inno Setup
+        run: |
+          choco install innosetup -y --no-progress
+
+      - name: Build Windows Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" installer\jarvis.iss
+
+      - name: Sign & Verify JARVIS-Setup.exe (Authenticode)
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_THUMBPRINT: ${{ secrets.WINDOWS_SIGN_THUMBPRINT }}
+          WINDOWS_SIGN_PFX_B64: ${{ secrets.WINDOWS_SIGN_PFX_B64 }}
+          WINDOWS_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+          WINDOWS_SIGN_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGN_TIMESTAMP_URL }}
+        run: |
+          $ts = if ($env:WINDOWS_SIGN_TIMESTAMP_URL) { $env:WINDOWS_SIGN_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          $setup = "dist\JARVIS-Setup.exe"
+          if ($env:WINDOWS_SIGN_THUMBPRINT) {
+            & $signtool sign /fd SHA256 /tr $ts /td SHA256 /sha1 $env:WINDOWS_SIGN_THUMBPRINT $setup
+          } else {
+            $pfxPath = "$env:RUNNER_TEMP\codesign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_B64))
+            try {
+              & $signtool sign /fd SHA256 /tr $ts /td SHA256 /f $pfxPath /p $env:WINDOWS_SIGN_PFX_PASSWORD $setup
+            } finally {
+              Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            }
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Installer signing failed" }
+          & $signtool verify /pa /v $setup
+          if ($LASTEXITCODE -ne 0) { throw "Installer signature verification failed" }
+
+      - name: Silent Install, Self-Test, and Silent Uninstall
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $setup = "dist\JARVIS-Setup.exe"
+          $installDir = "$env:TEMP\JarvisTestInstall"
+          $instLog = "$env:RUNNER_TEMP\install.log"
+          $uninstLog = "$env:RUNNER_TEMP\uninstall.log"
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+
+          function Show-Procs($label) {
+            Write-Host "[$((Get-Date).ToString('HH:mm:ss'))] Processes ($label):"
+            Get-Process | Where-Object { $_.Path -like "*Jarvis*" -or $_.ProcessName -like "unins*" -or $_.ProcessName -like "python*" } |
+              Select-Object Id, ProcessName, Path | Format-Table -AutoSize
+          }
+
+          Show-Procs "before install"
+          Write-Host "[$((Get-Date).ToString('HH:mm:ss'))] Starting silent install..."
+          $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$instLog", "/DIR=$installDir" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(120000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            if (Test-Path $instLog) { Get-Content $instLog -Tail 30 }
+            throw "Silent install timed out after 120s"
+          }
+          Show-Procs "after install"
+
+          if (-not (Test-Path "$installDir\Jarvis.exe")) {
+            throw "Jarvis.exe not found after silent install!"
+          }
+
+          Write-Host "[$((Get-Date).ToString('HH:mm:ss'))] Running --self-test..."
+          $st = Start-Process -FilePath "$installDir\Jarvis.exe" -ArgumentList "--self-test" -PassThru -NoNewWindow
+          if (-not $st.WaitForExit(60000)) {
+            Stop-Process -Id $st.Id -Force -ErrorAction SilentlyContinue
+            throw "Jarvis.exe --self-test timed out after 60s"
+          }
+          if ($st.ExitCode -ne 0) {
+            throw "Jarvis.exe --self-test failed with exit code $($st.ExitCode)"
+          }
+
+          Get-Process Jarvis -ErrorAction SilentlyContinue | Stop-Process -Force
+          Show-Procs "before uninstall"
+
+          $unins = "$installDir\unins000.exe"
+          if (Test-Path $unins) {
+            Write-Host "[$((Get-Date).ToString('HH:mm:ss'))] Starting silent uninstall..."
+            $u = Start-Process -FilePath $unins -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$uninstLog" -PassThru -NoNewWindow
+            if (-not $u.WaitForExit(120000)) {
+              Stop-Process -Id $u.Id -Force -ErrorAction SilentlyContinue
+              if (Test-Path $uninstLog) { Get-Content $uninstLog -Tail 30 }
+              throw "Silent uninstall timed out after 120s"
+            }
+          }
+          Show-Procs "after uninstall"
+          Write-Host "[$((Get-Date).ToString('HH:mm:ss'))] Silent install/self-test/uninstall complete."
+
+      - name: Upload installer logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-logs-${{ steps.ver.outputs.version }}
+          path: |
+            ${{ runner.temp }}/install.log
+            ${{ runner.temp }}/uninstall.log
+          if-no-files-found: ignore
+
+      - name: Package Portable ZIP and SHA256SUMS
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          Copy-Item installer\README_PORTABLE.txt dist\Jarvis\README.txt
+          Copy-Item THIRD_PARTY_LICENSES.txt dist\Jarvis\THIRD_PARTY_LICENSES.txt
+          Compress-Archive -Path dist\Jarvis\* -DestinationPath "dist\Jarvis-Portable-$ver.zip" -Force
+
+          Get-FileHash "dist\Jarvis-Setup-$ver.exe", "dist\Jarvis-Portable-$ver.zip" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Out-File -FilePath dist\SHA256SUMS.txt -Encoding ascii
+
+          Get-ChildItem dist\Jarvis-Setup-*, dist\Jarvis-Portable-*, dist\SHA256SUMS.txt | Select-Object Name, Length
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-windows-${{ steps.ver.outputs.version }}
+          path: |
+            dist/Jarvis-Setup-*.exe
+            dist/Jarvis-Portable-*.zip
+            dist/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Jarvis-Setup-*.exe
+            dist/Jarvis-Portable-*.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

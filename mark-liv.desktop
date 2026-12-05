@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=MARK LVI — JARVIS
+GenericName=Offline AI Voice Assistant
+Comment=MARK LVI — Personal offline AI assistant (JARVIS)
+Exec=/home/mohitraj8503/Downloads/Mark-LVI-main/run.sh
+Icon=mark-lvi
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Utility;AI;
+StartupNotify=true
+StartupWMClass=mark-lvi
