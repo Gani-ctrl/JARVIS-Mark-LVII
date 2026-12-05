@@ -65,7 +65,7 @@ jobs:
       - name: Static analysis and syntax check
         run: |
           python -m compileall -q core plugins tests
-          ruff check core/platform_adapter.py plugins/whatsapp.py tests/test_whatsapp_and_platform.py
+          ruff check --select E,F,W --ignore E501 core/platform_adapter.py plugins/whatsapp.py tests/test_whatsapp_and_platform.py
 
       - name: Run unit and integration tests
         env:

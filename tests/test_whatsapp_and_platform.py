@@ -5,7 +5,6 @@ WhatsApp (Cloud API + wa.me click-to-chat) and the cross-platform adapter layer.
 
 from __future__ import annotations
 
-import json
 import unittest
 from unittest.mock import MagicMock, patch
 
