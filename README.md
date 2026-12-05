@@ -105,6 +105,16 @@ python main.py
 
 ---
 
+---
+
+## What's New & Improved (Beyond Original Base)
+
+- **Modern Dark Holographic UI**: Redesigned PyQt6 shell, custom Indigo (`#7770ea`) theme, live Hue Wheel accent picker, and real-time system telemetry (CPU, RAM, GPU, Temp, Disk).
+- **Windows-First Packaging**: Per-user `JARVIS-Setup.exe` (Inno Setup + PyInstaller) with official multi-res icon, `AppUserModelID` taskbar branding, and zero Python/Node setup for end users.
+- **DPAPI Onboarding & Security**: 4-screen first-run setup wizard with live Gemini API key verification and Windows DPAPI encrypted key storage (`%APPDATA%\Jarvis`).
+- **Real OAuth2 Integrations**: Explicit `Not Connected` -> `Connected` -> `Enabled` lifecycle for Gmail, Google Drive, Google Calendar, and WhatsApp (no fake toggles).
+- **Full Desktop & Media Control**: Bundled `pyautogui`, `pyperclip`, `pywinauto`, `mss`, and `yt-dlp` for in-app YouTube playback and Windows screen automation.
+
 <p align="center">
-  Made by <strong>Mohit Raj</strong> · Initially forked from <a href="https://github.com/FatihMakes/Mark-LVII">FatihMakes/Mark-LVII</a> (CC BY-NC 4.0), and extensively upgraded with a 3D Holographic HUD, DPAPI onboarding, Windows automation, in-app YouTube, and real OAuth2 integrations.
+  Made by <strong>Mohit Raj</strong> · Initially forked from <a href="https://github.com/FatihMakes/Mark-LVII">FatihMakes/Mark-LVII</a> (CC BY-NC 4.0) and extensively upgraded.
 </p>
