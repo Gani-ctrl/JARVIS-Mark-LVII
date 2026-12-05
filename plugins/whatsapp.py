@@ -26,8 +26,7 @@ def normalize_phone(phone: str) -> str:
     Raises ValueError if the resulting digit string is not 7-15 digits.
     """
     raw = (phone or "").strip()
-    if raw.startswith("00"):
-        raw = raw[2:]
+    raw = raw.removeprefix("00")
     digits = "".join(ch for ch in raw if ch.isdigit())
     if len(digits) < 7 or len(digits) > 15:
         raise ValueError(

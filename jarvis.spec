@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec for Jarvis (Mark LVII) — onedir, windowed."""
+import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH)
@@ -37,6 +38,10 @@ a = Analysis(
     binaries=[],
     datas=datas,
     hiddenimports=[
+        "core.platform_adapter",
+        "core.identity_store",
+        "core.identity_engine",
+        "core.updater",
         "core.paths",
         "core.avatar",
         "core.avatar_mesh",
@@ -102,8 +107,8 @@ exe = EXE(
     upx=False,
     console=False,
     disable_windowed_traceback=False,
-    icon=str(ROOT / "config" / "jarvis.ico"),
-    version=str(ROOT / "installer" / "version_info.txt"),
+    icon=str(ROOT / "config" / ("jarvis.ico" if sys.platform == "win32" else "jarvis-256.png")),
+    version=str(ROOT / "installer" / "version_info.txt") if sys.platform == "win32" else None,
 )
 
 coll = COLLECT(

@@ -14,10 +14,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import platform
 import random
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any

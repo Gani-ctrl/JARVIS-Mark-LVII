@@ -128,8 +128,8 @@ class WindowsAdapter(PlatformAdapter):
         # Best-effort PowerShell toast/balloon without external deps
         try:
             ps_script = (
-                f"[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
-                f"Write-Output 'notified'"
+                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
+                "Write-Output 'notified'"
             )
             subprocess.run(
                 ["powershell", "-NoProfile", "-Command", ps_script],
