@@ -107,13 +107,13 @@ python main.py
 
 ---
 
-## What's New & Improved (Beyond Original Base)
+## How This Is Better Than the Original
 
-- **30-Second Windows Install (Zero Setup)**: End users no longer need to install Python, configure virtual environments, or edit config files — just download `JARVIS-Setup.exe`, install, and launch.
-- **Guided First-Run Onboarding & Encrypted Keys**: Replaced manual JSON key editing with a 4-step setup wizard that verifies your Gemini API key live and encrypts it locally on Windows.
-- **Honest, Account-Verified Integrations**: Eliminated misleading "always-on" toggles — Gmail, Google Drive, Google Calendar, and WhatsApp now clearly separate account authentication from usage permissions.
-- **Richer, Crash-Free Holographic HUD**: Upgraded the interface with a refined dark theme, crash-free live Hue Wheel accent customization, a `What Can I Do?` capability guide, and instant Developer Support links.
-- **Working Desktop & In-App YouTube Out of the Box**: Packaged all required automation and media components directly into the Windows app so screen control, typing, and in-app YouTube playback work immediately after installation.
+- **Install Like Any Normal Windows App**: Before, you had to install Python, run terminal commands, and set up everything manually. Now you just download `JARVIS-Setup.exe`, double-click, and start using it in 30 seconds.
+- **Simple Welcome Screen Instead of Editing Files**: Before, you had to open hidden config files to paste your API key. Now a clean welcome screen guides you step-by-step and keeps your key locked safely on your PC.
+- **Real Account Status (No Confusion)**: Before, apps like Gmail and Google Drive looked "turned on" even when nothing was connected. Now JARVIS clearly shows whether your account is actually linked or not.
+- **Smoother, Crash-Free Look & Feel**: Fixed crashes when picking custom colors, added a "What Can I Do?" guide for beginners, and added quick buttons to message the developer.
+- **Everything Works Right After Install**: Voice commands, typing into Windows apps, and playing YouTube videos inside JARVIS all work out of the box without extra downloads.
 
 <p align="center">
   Made by <strong>Mohit Raj</strong> · Initially forked from <a href="https://github.com/FatihMakes/Mark-LVII">FatihMakes/Mark-LVII</a> (CC BY-NC 4.0) and extensively upgraded.
