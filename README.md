@@ -106,5 +106,5 @@ python main.py
 ---
 
 <p align="center">
-  Made by <strong>Mohit Raj</strong> · Initially forked from <a href="https://github.com/FatihMakes/Mark-LVII">FatihMakes/Mark-LVII</a> (CC BY-NC 4.0) and enhanced for Windows.
+  Made by <strong>Mohit Raj</strong> · Initially forked from <a href="https://github.com/FatihMakes/Mark-LVII">FatihMakes/Mark-LVII</a> (CC BY-NC 4.0), and extensively upgraded with a 3D Holographic HUD, DPAPI onboarding, Windows automation, in-app YouTube, and real OAuth2 integrations.
 </p>
