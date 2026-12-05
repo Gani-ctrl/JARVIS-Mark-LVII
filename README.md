@@ -113,7 +113,7 @@ python main.py
 - **Simple Welcome Screen Instead of Editing Files**: Before, you had to open hidden config files to paste your API key. Now a clean welcome screen guides you step-by-step and keeps your key locked safely on your PC.
 - **Real Account Status (No Confusion)**: Before, apps like Gmail and Google Drive looked "turned on" even when nothing was connected. Now JARVIS clearly shows whether your account is actually linked or not.
 - **Smoother, Crash-Free Look & Feel**: Fixed crashes when picking custom colors, added a "What Can I Do?" guide for beginners, and added quick buttons to message the developer.
-- **Everything Works Right After Install**: Voice commands, typing into Windows apps, and playing YouTube videos inside JARVIS all work out of the box without extra downloads.
+- **Everything Works Right After Install**: Ask JARVIS to send a WhatsApp message, organize your files, clean up your Gmail or Google Drive, or play a song or Sourav Joshi vlog right inside the app — everything works out of the box.
 
 <p align="center">
   Made by <strong>Mohit Raj</strong> · Initially forked from <a href="https://github.com/FatihMakes/Mark-LVII">FatihMakes/Mark-LVII</a> (CC BY-NC 4.0) and extensively upgraded.
