@@ -1656,9 +1656,35 @@ class MainWindow(QMainWindow):
         # "&&": a single & in a button label is Qt's shortcut marker, and it
         # was being drawn as an underscore — "ENGINE _PROVIDERS".
         _btn("🔌  ENGINE && PROVIDERS", self._open_providers)
+        _btn("⟳  CHECK FOR UPDATES", self._check_updates_click)
 
         w.adjustSize()
         return w
+
+    def _check_updates_click(self):
+        self._quick_drawer.hide()
+        self._drawer_btn.setChecked(False)
+        self._log_sig.emit("SYS: Checking GitHub Releases for updates...")
+
+        def _worker():
+            try:
+                from core.updater import check_for_update
+                res = check_for_update()
+                if not res.get("ok"):
+                    msg = f"Update check failed: {res.get('error', 'unknown')} (current: v{res.get('current')})"
+                elif res.get("update_available"):
+                    msg = (
+                        f"New version available: v{res['latest']} (current: v{res['current']})\n"
+                        f"Download: {res.get('url', '')}"
+                    )
+                else:
+                    msg = f"JARVIS is up to date (v{res.get('current')}, latest: v{res.get('latest')})."
+                self._log_sig.emit(f"SYS: {msg.splitlines()[0]}")
+                self._content_sig.emit("UPDATE CHECK", msg)
+            except Exception as exc:
+                self._log_sig.emit(f"SYS: Update check error: {exc}")
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _build_controls_drawer(self) -> QWidget:
         """The switches that get flicked every day, in their own panel."""
