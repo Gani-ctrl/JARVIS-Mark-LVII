@@ -219,8 +219,10 @@ def _run_file(path: Path, args: list, timeout: int) -> str:
         return f"No interpreter for {path.suffix}."
 
     try:
+        import shlex
+        extra_args = shlex.split(args) if isinstance(args, str) else list(args or [])
         result = subprocess.run(
-            interp + [str(path)] + (args or []),
+            interp + [str(path)] + extra_args,
             capture_output=True, text=True,
             encoding="utf-8", errors="replace",
             timeout=timeout, cwd=str(path.parent)
