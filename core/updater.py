@@ -72,7 +72,19 @@ def check_for_update(manifest_url: str = REPO_API_LATEST) -> dict[str, Any]:
 
 
 def download_and_install_update(manifest_url: str = REPO_API_LATEST) -> dict[str, Any]:
-    """Download the latest Windows installer, verify SHA-256 if available, and launch it."""
+    """Download the latest release, verify SHA-256, and apply/pull it."""
+    # If running from a git checkout on Linux/macOS, fast-forward pull directly
+    repo_root = Path(__file__).resolve().parent.parent
+    if sys.platform != "win32" and (repo_root / ".git").exists():
+        try:
+            from core.proc import run_hidden
+            res = run_hidden(["git", "-C", str(repo_root), "pull", "--ff-only"], capture_output=True, text=True, timeout=30)
+            if res.returncode == 0:
+                out = (res.stdout or "").strip() or "Already up to date."
+                return {"ok": True, "installed": "Already up to date" not in out, "message": f"Git update: {out}"}
+        except Exception:
+            pass
+
     info = check_for_update(manifest_url)
     if not info.get("ok"):
         return info

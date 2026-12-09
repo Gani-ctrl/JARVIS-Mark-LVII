@@ -1668,14 +1668,16 @@ class MainWindow(QMainWindow):
 
         def _worker():
             try:
-                from core.updater import check_for_update
+                from core.updater import check_for_update, download_and_install_update
                 res = check_for_update()
                 if not res.get("ok"):
                     msg = f"Update check failed: {res.get('error', 'unknown')} (current: v{res.get('current')})"
                 elif res.get("update_available"):
-                    msg = (
-                        f"New version available: v{res['latest']} (current: v{res['current']})\n"
-                        f"Download: {res.get('url', '')}"
+                    self._log_sig.emit(f"SYS: Update v{res['latest']} found! Downloading & installing...")
+                    inst = download_and_install_update()
+                    msg = inst.get("message") or (
+                        f"Updated to v{res['latest']} — restart JARVIS to apply."
+                        if inst.get("ok") else f"Update failed: {inst.get('error', 'unknown')}"
                     )
                 else:
                     msg = f"JARVIS is up to date (v{res.get('current')}, latest: v{res.get('latest')})."
