@@ -1678,7 +1678,12 @@ class TelegramFront:
             return
         tr = self.tr
         if tr and chat and self.running() and tr._turn_active() and tr._state.get("turn_chat") == chat:
-            self.player.write_log(f"{name}: {text}")        # relayed, and spoken for a voice note
+            # The desktop speaks/logs the active reply locally; the headless
+            # cloud body must send it back through Telegram's single sender.
+            if isinstance(self.player, HeadlessPlayer):
+                tr._enqueue(chat, text)
+            else:
+                self.player.write_log(f"{name}: {text}")
             return
         self.rt.log(f"{name}: {text}")
         for cid in ([chat] if chat else self.approved_chats()):
@@ -2031,6 +2036,11 @@ class Runtime:
             except Exception as e:
                 self.log(f"SYS: turn failed — {type(e).__name__}: {e}")
                 self.telegram.reply(chat, f"That failed on the server: {type(e).__name__}.", name)
+            finally:
+                # Release the Telegram turn lock even when a model/tool fails.
+                if self.telegram.tr is not None:
+                    self.telegram.tr._state["turn_open"] = False
+                    self.telegram.tr._state["turn_chat"] = None
 
     def relay_output(self, chat, payload: dict) -> None:
         if payload.get("photo"):

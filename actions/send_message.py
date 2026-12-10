@@ -201,18 +201,15 @@ def _send_whatsapp(receiver: str, message: str) -> str:
     try:
         from plugins import _whatsapp_core as wa
     except Exception as e:
-        print(f"[SendMessage] WhatsApp driver unavailable ({e}) — typing blind.")
-        return _desktop_send("WhatsApp", receiver, message)
+        return outcome.failed("send_message", f"WhatsApp driver unavailable: {e}", platform="WhatsApp", to=receiver)
 
     try:
         transport, why = wa.get()
     except Exception as e:
-        print(f"[SendMessage] WhatsApp driver failed to start ({e}) — typing blind.")
-        return _desktop_send("WhatsApp", receiver, message)
+        return outcome.failed("send_message", f"WhatsApp driver failed to start: {e}", platform="WhatsApp", to=receiver)
 
     if transport is None:
-        print(f"[SendMessage] {why} — typing blind.")
-        return _desktop_send("WhatsApp", receiver, message)
+        return outcome.failed("send_message", f"WhatsApp driver unavailable: {why}", platform="WhatsApp", to=receiver)
 
     sent, failure = transport.send_message_to(receiver, message)
     if sent:

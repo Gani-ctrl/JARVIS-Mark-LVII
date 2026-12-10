@@ -61,20 +61,25 @@ class TestWhatsAppPlugin(unittest.TestCase):
         res = whatsapp.run({"action": "open_chat", "phone": "123", "message": "Hi"})
         self.assertIn("Invalid phone number", res)
 
-    def test_send_not_configured_falls_back_to_click_to_chat_and_screen(self):
+    def test_send_not_configured_requires_cloud_api_and_open_chat_is_manual(self):
         mock_adapter = MagicMock()
         mock_adapter.open_url.return_value = (True, "Opened")
-        mock_adapter.open_app.return_value = (True, "Launched WhatsApp")
-        with (
-            patch("core.integrations.get_status", return_value={"state": integrations.STATE_NOT_CONFIGURED, "has_token": False}),
-            patch("core.platform_adapter.get_adapter", return_value=mock_adapter),
-        ):
-            res_phone = whatsapp.run({"action": "send", "phone": "+917654212171", "message": "Hi"})
-            self.assertIn("Opened WhatsApp chat", res_phone)
 
-            res_no_phone = whatsapp.run({"action": "send", "message": "Hi"})
-            self.assertIn("screen control", res_no_phone)
+        with patch("core.integrations.get_status", return_value={
+            "state": integrations.STATE_NOT_CONFIGURED, "has_token": False
+        }):
+            result = whatsapp.run({
+                "action": "send", "phone": "+917654212171", "message": "Hi"
+            })
+            self.assertIn("Not Configured", result)
 
+        with patch("core.platform_adapter.get_adapter", return_value=mock_adapter):
+            result = whatsapp.run({
+                "action": "open_chat", "phone": "+917654212171", "message": "Hi"
+            })
+
+        self.assertIn("Opened WhatsApp chat", result)
+        self.assertIn("not been sent automatically", result)
     def test_send_confirmation_and_delivery_success(self):
         with (
             patch("core.integrations.get_status", return_value={"state": integrations.STATE_CONNECTED, "has_token": True}),

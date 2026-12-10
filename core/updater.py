@@ -2,6 +2,13 @@
 from __future__ import annotations
 
 import hashlib
+
+import base64
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from urllib.parse import urlparse
 import os
 import sys
 from pathlib import Path
@@ -123,3 +130,234 @@ def download_and_install_update(manifest_url: str = REPO_API_LATEST) -> dict[str
         return {"ok": True, "installed": False, "path": str(dest), "version": info["latest"], "message": f"Downloaded to {dest}"}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
+
+
+class UpdateVerificationError(Exception):
+    """Raised when an update manifest or artifact fails security checks."""
+
+
+@dataclass
+class ReleaseManifest:
+    product: str
+    version: str
+    channel: str
+    release_date: str
+    expires_at: str
+    os_name: str
+    arch: str
+    min_supported_version: str
+    download_url: str
+    sha256: str
+    size_bytes: int
+    publisher: str
+    signature_b64: str = ""
+
+    def canonical_payload(self) -> bytes:
+        data = {
+            "product": self.product,
+            "version": self.version,
+            "channel": self.channel,
+            "release_date": self.release_date,
+            "expires_at": self.expires_at,
+            "os_name": self.os_name,
+            "arch": self.arch,
+            "min_supported_version": self.min_supported_version,
+            "download_url": self.download_url,
+            "sha256": self.sha256,
+            "size_bytes": self.size_bytes,
+            "publisher": self.publisher,
+        }
+        return json.dumps(
+            data, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+
+
+class UpdateManager:
+    def __init__(
+        self,
+        version_file: Path,
+        state_file: Path,
+        pinned_public_key_bytes: bytes,
+    ):
+        self.version_file = Path(version_file)
+        self.state_file = Path(state_file)
+        self.pinned_public_key_bytes = pinned_public_key_bytes
+
+        self.state = {"previous_version": "", "history": []}
+        if self.state_file.exists():
+            try:
+                saved = json.loads(self.state_file.read_text(encoding="utf-8"))
+                if isinstance(saved, dict):
+                    self.state.update(saved)
+                if not isinstance(self.state.get("history"), list):
+                    self.state["history"] = []
+            except (OSError, ValueError):
+                self.state = {"previous_version": "", "history": []}
+
+    @staticmethod
+    def _parse_date(value: str) -> datetime:
+        try:
+            result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if result.tzinfo is None:
+                raise ValueError("Timezone is required")
+            return result.astimezone(timezone.utc)
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise UpdateVerificationError("Invalid manifest date.") from exc
+
+    @staticmethod
+    def _valid_version(value: str) -> bool:
+        return bool(re.fullmatch(r"v?\d+\.\d+\.\d+", value or ""))
+
+    def evaluate_manifest(self, manifest: ReleaseManifest) -> str:
+        if manifest.product != "JARVIS":
+            raise UpdateVerificationError("Invalid product.")
+
+        if manifest.channel not in ("stable", "beta"):
+            raise UpdateVerificationError("Invalid release channel.")
+
+        if not self._valid_version(manifest.version):
+            raise UpdateVerificationError("Invalid release version.")
+
+        if not self._valid_version(manifest.min_supported_version):
+            raise UpdateVerificationError("Invalid minimum supported version.")
+
+        current = self.version_file.read_text(encoding="utf-8").strip()
+        if not self._valid_version(current):
+            raise UpdateVerificationError("Installed version is invalid.")
+
+        if parse_semver(manifest.version) <= parse_semver(current):
+            raise UpdateVerificationError("Downgrade or duplicate update rejected.")
+
+        if parse_semver(current) < parse_semver(manifest.min_supported_version):
+            raise UpdateVerificationError("Installed version is below the supported minimum.")
+
+        now = datetime.now(timezone.utc)
+        release_date = self._parse_date(manifest.release_date)
+        expires_at = self._parse_date(manifest.expires_at)
+
+        if release_date > now:
+            raise UpdateVerificationError("Manifest release date is in the future.")
+
+        if expires_at <= now:
+            raise UpdateVerificationError("Manifest has expired.")
+
+        if not isinstance(manifest.size_bytes, int) or isinstance(manifest.size_bytes, bool) or manifest.size_bytes <= 0:
+            raise UpdateVerificationError("Invalid artifact size.")
+
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", manifest.sha256 or ""):
+            raise UpdateVerificationError("Invalid SHA-256 value.")
+
+        parsed_url = urlparse(manifest.download_url or "")
+        if parsed_url.scheme != "https" or not parsed_url.netloc:
+            raise UpdateVerificationError("Download URL must use HTTPS.")
+
+        if not manifest.publisher or not manifest.publisher.strip():
+            raise UpdateVerificationError("Publisher is missing.")
+
+        try:
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+            signature = base64.b64decode(manifest.signature_b64, validate=True)
+            public_key = Ed25519PublicKey.from_public_bytes(
+                self.pinned_public_key_bytes
+            )
+            public_key.verify(signature, manifest.canonical_payload())
+        except Exception as exc:
+            raise UpdateVerificationError(
+                "Manifest signature verification failed."
+            ) from exc
+
+        return "update_available"
+
+    def verify_artifact_sha256(self, file_path: Path, expected_hash: str) -> bool:
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", expected_hash or ""):
+            raise UpdateVerificationError("Invalid expected SHA-256 hash.")
+
+        try:
+            actual = hashlib.sha256(Path(file_path).read_bytes()).hexdigest()
+        except OSError as exc:
+            raise UpdateVerificationError("Could not read update artifact.") from exc
+
+        if actual.lower() != expected_hash.lower():
+            raise UpdateVerificationError("Artifact SHA-256 verification failed.")
+
+        return True
+
+    def _save_state(self) -> None:
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        self.state_file.write_text(
+            json.dumps(self.state, indent=2),
+            encoding="utf-8",
+        )
+
+    def record_rollback(self, failed_version: str, reason: str) -> str:
+        previous = self.state.get("previous_version") or "unknown"
+        self.state.setdefault("history", []).append({
+            "status": "rolled_back",
+            "failed_version": failed_version,
+            "restored_version": previous,
+            "reason": reason,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
+        self._save_state()
+        return f"Rolled back from {failed_version} to {previous}: {reason}"
+
+
+def download_verified_manifest(manifest_url: str, public_key_b64: str,
+                                version_file: Path | None = None,
+                                max_bytes: int = 1_000_000_000) -> dict[str, Any]:
+    """Fetch a signed JSON ReleaseManifest and download only its verified artifact.
+
+    This deliberately stops at a verified file. Installation is platform/package
+    specific and is not launched automatically. The public key must be pinned by
+    the distributor, not downloaded from the same server as the manifest.
+    """
+    import base64
+    import requests
+    try:
+        if not str(manifest_url).startswith("https://"):
+            raise UpdateVerificationError("Manifest URL must use HTTPS.")
+        key = base64.b64decode(public_key_b64, validate=True)
+        response = requests.get(manifest_url, timeout=20)
+        response.raise_for_status()
+        raw = response.json()
+        if not isinstance(raw, dict):
+            raise UpdateVerificationError("Manifest must be a JSON object.")
+        manifest = ReleaseManifest(**raw)
+        ver_file = Path(version_file) if version_file else Path(__file__).resolve().parent.parent / "VERSION"
+        state_file = get_data_dir() / "updates" / "signed_update_state.json"
+        manager = UpdateManager(ver_file, state_file, key)
+        manager.evaluate_manifest(manifest)
+        if manifest.size_bytes > int(max_bytes):
+            raise UpdateVerificationError("Artifact exceeds the configured download size limit.")
+        if manifest.os_name.lower() not in (sys.platform.lower(), __import__('platform').system().lower()):
+            raise UpdateVerificationError("This release is not built for the current operating system.")
+        import platform
+        arch = platform.machine().lower()
+        accepted_arch = {arch, "x64" if arch in ("x86_64", "amd64") else arch,
+                         "arm64" if arch in ("aarch64", "arm64") else arch}
+        if manifest.arch.lower() not in accepted_arch:
+            raise UpdateVerificationError("This release is not built for the current architecture.")
+        updates = get_data_dir() / "updates"
+        updates.mkdir(parents=True, exist_ok=True)
+        suffix = Path(urlparse(manifest.download_url).path).suffix or ".bin"
+        dest = updates / f"JARVIS-{manifest.version}{suffix}"
+        digest = hashlib.sha256(); total = 0
+        with requests.get(manifest.download_url, stream=True, timeout=60) as artifact:
+            artifact.raise_for_status()
+            with dest.open("wb") as out:
+                for chunk in artifact.iter_content(65536):
+                    if not chunk: continue
+                    total += len(chunk)
+                    if total > manifest.size_bytes or total > max_bytes:
+                        raise UpdateVerificationError("Artifact exceeded the declared size.")
+                    digest.update(chunk); out.write(chunk)
+        if total != manifest.size_bytes or digest.hexdigest().lower() != manifest.sha256.lower():
+            dest.unlink(missing_ok=True)
+            raise UpdateVerificationError("Artifact size or SHA-256 does not match the signed manifest.")
+        return {"ok": True, "verified": True, "installed": False,
+                "path": str(dest), "version": manifest.version,
+                "message": "Signed update downloaded and verified. Installation was not started."}
+    except Exception as exc:
+        return {"ok": False, "verified": False, "installed": False,
+                "error": f"{type(exc).__name__}: {exc}"}
