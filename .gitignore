@@ -62,3 +62,7 @@ config/api_keys.json
 # Onboarding progress + per-person memory (local only)
 memory/*.onboarding.json
 memory/users/
+
+# Train booking runtime output
+replay/
+itinerary.json
