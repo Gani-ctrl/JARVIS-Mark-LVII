@@ -1,0 +1,28 @@
+{
+  "stations": [
+    {"code": "NDLS", "name": "New Delhi", "city": "Delhi", "aliases": ["new delhi", "n Delhi", "delhi", "ndls", "h.n.d", "hazrat nizamuddin d."]},
+    {"code": "NZM", "name": "Hazrat Nizamuddin", "city": "Delhi", "aliases": ["nizamuddin", "nzM", "nizamuddin"]},
+    {"code": "DLI", "name": "Old Delhi", "city": "Delhi", "aliases": ["old delhi", "dli", "dilli", "dilli railway station"]},
+    {"code": "ANVT", "name": "Anand Vihar Terminal", "city": "Delhi", "aliases": ["anand vihar", "anvt", "delhi jn anand vihar"]},
+    {"code": "PUNE", "name": "Pune Junction", "city": "Pune", "aliases": ["pune", "pune jn", "shivajinagar", "punj", "pune shivajinagar"]},
+    {"code": "CSMT", "name": "Chhatrapati Shivaji Maharaj Terminus", "city": "Mumbai", "aliases": ["bombay vt", "vt", "csmt", "mumbai vt", "cst", "mumbai cst"]},
+    {"code": "LTT", "name": "Lokmanya Tilak Terminus", "city": "Mumbai", "aliases": ["ltt", "kurla", "mumbai ltt"]},
+    {"code": "BCT", "name": "Mumbai Central", "city": "Mumbai", "aliases": ["mumbai central", "bct", "bombay central"]},
+    {"code": "DR", "name": "Dadar", "city": "Mumbai", "aliases": ["dadar", "dadar tt", "dr"]},
+    {"code": "SBC", "name": "KSR Bengaluru City", "city": "Bangalore", "aliases": ["bangalore", "bengaluru", "sbc", "bangalore city", "blr"]},
+    {"code": "YPR", "name": "Yerwada Junction", "city": "Pune", "aliases": ["yerwada", "ypr", "pune yerwada"]},
+    {"code": "MMCT", "name": "Mahalaxmi", "city": "Mumbai", "aliases": ["mahalaxmi", "mmct"]},
+    {"code": "HNY", "name": "Hazrat Nizamuddin area alternate", "city": "Delhi", "aliases": ["hny"]},
+    {"code": "MAS", "name": "Chennai Central", "city": "Chennai", "aliases": ["chennai", "mas", "madras", "madras central"]},
+    {"code": "HWH", "name": "Howrah Junction", "city": "Kolkata", "aliases": ["kolkata", "howrah", "hwh"]},
+    {"code": "SXR", "name": "Secunderabad", "city": "Hyderabad", "aliases": ["hyderabad", "secunderabad", "sxr"]},
+    {"code": "ADI", "name": "Ahmedabad", "city": "Ahmedabad", "aliases": ["ahmedabad", "adi", "amdavad"]},
+    {"code": "BHU", "name": "Varanasi Junction", "city": "Varanasi", "aliases": ["varanasi", "bhu", "banaras"]},
+    {"code": "JP", "name": "Jaipur", "city": "Jaipur", "aliases": ["jaipur", "jp", "sawai madhopur"]},
+    {"code": "LKO", "name": "Lucknow", "city": "Lucknow", "aliases": ["lucknow", "lko"]},
+    {"code": "AGC", "name": "Agra Cantt", "city": "Agra", "aliases": ["agra", "agc"]},
+    {"code": "BPL", "name": "Bhopal", "city": "Bhopal", "aliases": ["bhopal", "bpl"]},
+    {"code": "KYN", "name": "Kalyan Junction", "city": "Mumbai", "aliases": ["kalyan", "kyn"]},
+    {"code": "NGP", "name": "Nagpur", "city": "Nagpur", "aliases": ["nagpur", "ngp"]}
+  ]
+}
