@@ -4295,6 +4295,7 @@ class MainWindow(QMainWindow):
     _log_sig        = pyqtSignal(str)
     _state_sig      = pyqtSignal(str)
     _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
+    _diagram_sig    = pyqtSignal(str, str, str)  # (title, PNG path, component list)
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
     _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
@@ -4634,6 +4635,7 @@ class MainWindow(QMainWindow):
         self._log_sig.connect(self._log.append_log)
         self._state_sig.connect(self._apply_state)
         self._content_sig.connect(self._show_content)
+        self._diagram_sig.connect(self._show_diagram)
         self._reconfig_sig.connect(self._show_setup)
         self._camera_sig.connect(self._show_camera_frame)
         self._confirm_sig.connect(self._show_confirm_banner)
@@ -6197,6 +6199,37 @@ class MainWindow(QMainWindow):
             total = self._center_split.height()
             self._center_split.setSizes([max(total - 220, 120), 220])
 
+    def _show_diagram(self, title: str, path: str, summary: str):
+        """Display a verified diagram in the existing content panel."""
+        from PyQt6.QtGui import QImage, QTextDocument, QTextImageFormat
+
+        image = QImage(path)
+        self._show_content(title, summary)
+        if image.isNull():
+            self._content_display.append("Preview unavailable. The file location is shown above.")
+            return
+
+        viewport_width = max(100, self._content_display.viewport().width() - 24)
+        width = min(image.width(), viewport_width, round(184 * image.width() / image.height()))
+        if width < image.width():
+            image = image.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation)
+        source = QUrl.fromLocalFile(path)
+        document = self._content_display.document()
+        document.addResource(QTextDocument.ResourceType.ImageResource, source, image)
+        layout = QTextImageFormat()
+        layout.setName(source.toString())
+        layout.setWidth(image.width())
+        layout.setHeight(image.height())
+        cursor = self._content_display.textCursor()
+        cursor.insertImage(layout)
+        cursor.insertBlock()
+        cursor.movePosition(cursor.MoveOperation.Start)
+        self._content_display.setTextCursor(cursor)
+        total = self._center_split.height()
+        panel_height = min(340, max(220, total // 2))
+        self._center_split.setSizes([max(total - panel_height, 120), panel_height])
+        self._content_display.verticalScrollBar().setValue(0)
+
     # ── document review ──────────────────────────────────────────────────────
     # Rendered as rich text into the content panel that already exists, rather
     # than into a panel of its own. A review is read, not clicked, so QTextEdit
@@ -7533,6 +7566,10 @@ class JarvisUI:
     def show_content(self, title: str, text: str):
         """Thread-safe: display content in the panel below the HUD."""
         self._win._content_sig.emit(title[:48], text[:4000])
+
+    def show_diagram(self, title: str, path: str, summary: str) -> None:
+        """Thread-safe: preview a saved diagram and its component list."""
+        self._win._diagram_sig.emit(title, path, summary)
 
     def show_quiz(self, topic: str, questions, grade=None) -> None:
         """Thread-safe: put an interactive quiz on the board.
