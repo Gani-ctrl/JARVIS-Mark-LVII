@@ -2762,4 +2762,9 @@ def main():
     os._exit(0)
 
 if __name__ == "__main__":
+    try:
+        from core import updater as _updater
+        _updater.start_background_auto_check()
+    except Exception:
+        pass
     main()

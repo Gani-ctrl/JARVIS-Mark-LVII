@@ -361,3 +361,46 @@ def download_verified_manifest(manifest_url: str, public_key_b64: str,
     except Exception as exc:
         return {"ok": False, "verified": False, "installed": False,
                 "error": f"{type(exc).__name__}: {exc}"}
+
+
+def check_github_latest(
+    repo: str = "mohitraj8503/JARVIS-Mark-LVII",
+    version_file: str | Path = "VERSION",
+) -> dict[str, Any]:
+    """Check GitHub Releases API for a newer version than the installed VERSION."""
+    import requests
+
+    mgr = UpdateManager(version_file=version_file)
+    resp = requests.get(
+        f"https://api.github.com/repos/{repo}/releases/latest",
+        headers={"Accept": "application/vnd.github+json"},
+        timeout=5,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    latest_tag = str(data.get("tag_name") or "").strip().lstrip("vV")
+    mgr.state["last_check"] = _utc_now().isoformat()
+    if latest_tag and _parse_version(latest_tag) > _parse_version(mgr.current_version()):
+        mgr.status = "update_available"
+    else:
+        mgr.status = "up_to_date"
+    mgr._save_state()
+    return {"current": mgr.current_version(), "latest": latest_tag, "status": mgr.status}
+
+
+def start_background_auto_check(repo: str = "mohitraj8503/JARVIS-Mark-LVII") -> threading.Thread | None:
+    """Start a non-blocking background update check on application startup."""
+    mgr = UpdateManager()
+    if not mgr.state.get("auto_check", True):
+        return None
+
+    def _worker() -> None:
+        try:
+            res = check_github_latest(repo=repo)
+            print(f"[Updater] Startup check: {res['status']} (current={res['current']}, latest={res['latest']})")
+        except Exception as exc:
+            print(f"[Updater] Startup check skipped: {exc}")
+
+    t = threading.Thread(target=_worker, name="jarvis-auto-updater", daemon=True)
+    t.start()
+    return t
