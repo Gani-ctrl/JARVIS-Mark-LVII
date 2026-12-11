@@ -88,6 +88,7 @@ stateDiagram-v2
 | **Voice & Wake Word** | Gemini Live, local Whisper STT, Piper TTS, push-to-talk & wake-word |
 | **Windows Screen Control** | Mouse, keyboard, clipboard, window management, and UI Automation |
 | **In-App YouTube** | Search and play YouTube videos directly inside the JARVIS HUD |
+| **Flight Booking Sandbox** | Compare one-way, return, and multi-city flights; review sample fare rules; confirm simulated booking handoffs on the HUD |
 | **Real Integrations** | Explicit OAuth2 connection + independent Enable/Disable for Gmail, Drive, Calendar & WhatsApp |
 
 ---
@@ -106,6 +107,9 @@ python -m venv .venv
 pip install -r requirements.txt
 python main.py
 ```
+
+Flight search and booking workflow details, including dry-run limitations and
+tests, are documented in [docs/FLIGHT_BOOKING.md](docs/FLIGHT_BOOKING.md).
 
 ---
 
