@@ -79,6 +79,7 @@ a = Analysis(
         "providers.llm_ollama",
         "providers.llm_openai",
         "providers.engine_pipeline",
+        "plugins.circuit_diagram",
         "platformdirs",
         "googleapiclient.discovery",
         "google_auth_oauthlib.flow",
