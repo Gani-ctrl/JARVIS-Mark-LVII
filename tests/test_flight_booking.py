@@ -140,6 +140,7 @@ class FlightBookingTests(unittest.TestCase):
         saved = json.loads(itineraries[0].read_text(encoding="utf-8"))
         self.assertEqual(saved["payment_status"], "simulated_approved_no_charge")
         self.assertEqual(saved["segments"][0]["fare_rules"]["baggage"], search["offers_by_leg"][0][0]["baggage"])
+        self.assertEqual(saved["segments"][0]["fare_rules"]["web_checkin"], search["offers_by_leg"][0][0]["web_checkin"])
         self.assertNotIn("Taylor Traveler", itineraries[0].read_text(encoding="utf-8"))
         self.assertNotIn("taylor@example.test", itineraries[0].read_text(encoding="utf-8"))
         replay = (Path(self.temp_dir.name) / "replay.json").read_text(encoding="utf-8")
@@ -202,6 +203,64 @@ class FlightBookingTests(unittest.TestCase):
         self.assertEqual(query["adults"], ["2"])
         self.assertEqual(query["cabin"], ["3"])
         self.assertNotIn("tfs", query)
+
+    def test_seat_map_operation_shows_grid_and_respects_unavailable_scenario(self):
+        _, search_id, _ = self._search()
+        seat_map = flight_booking.flight_booking({"operation": "seat_map", "search_id": search_id})
+        self.assertIn("Row 1: 1A 1B  X", seat_map)
+        self.assertIn("3A", seat_map)
+
+        _, unavail_id, _ = self._search(scenario="seat_map_unavailable")
+        unavailable = flight_booking.flight_booking({"operation": "seat_map", "search_id": unavail_id})
+        self.assertIn("Seat map unavailable", unavailable)
+
+    def test_tradeoff_explanation_and_zero_flexibility_fare_grid(self):
+        response, _, search = self._search(flexibility_days=0)
+        self.assertEqual(search["fare_grid"], [])
+        self.assertNotIn("Nearby-date fare grid", response)
+        self.assertIn("nonstop vs 1 stop(s)", response)
+        self.assertIn("faster", response)
+        self.assertIn("Check-in:", response)
+
+    def test_saved_and_replay_operations_return_records(self):
+        self.assertIn("No sample flight itineraries", flight_booking.flight_booking({"operation": "saved"}))
+        _, search_id, search = self._search()
+        review = flight_booking.flight_booking(_review_params(search_id, search["offers_by_leg"][0][0]["id"]))
+        review_id = review.split("Review ID: ", 1)[1].split(".", 1)[0]
+        captured = {}
+        with patch.object(flight_booking.confirm, "pending_title", return_value=""), \
+                patch.object(flight_booking.confirm, "request", side_effect=lambda **kwargs: captured.update(kwargs) or "pending"):
+            flight_booking.flight_booking({"operation": "confirm", "review_id": review_id})
+        with patch.object(flight_booking, "_schedule_checkin_reminders", return_value=[]):
+            captured["run"]()
+        saved = flight_booking.flight_booking({"operation": "saved"})
+        self.assertIn("JV", saved)
+        self.assertIn("Seattle (SEA) → San Francisco (SFO)", saved)
+        replay = flight_booking.flight_booking({"operation": "replay"})
+        self.assertIn("search", replay)
+        self.assertIn("confirm_requested", replay)
+        self.assertIn("sample_itinerary_saved", replay)
+
+    def test_validation_rejects_invalid_passenger_counts_and_past_dates(self):
+        past = flight_booking.flight_booking(_search_params(segments=[{
+            "origin": "SEA", "destination": "SFO", "date": "2020-01-01",
+        }]))
+        self.assertIn("cannot be in the past", past)
+        infants = flight_booking.flight_booking(_search_params(adults=1, infants=2))
+        self.assertIn("more infants than adult", infants)
+
+    def test_intent_route_includes_flight_booking(self):
+        from providers.schema import intent_route
+
+        decls = [
+            {"name": "save_memory", "description": "", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "recall_memory", "description": "", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "system_assistant", "description": "", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "flight_finder", "description": "", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "flight_booking", "description": "", "parameters": {"type": "OBJECT", "properties": {}}},
+        ]
+        routed = [d["name"] for d in intent_route("book a flight and check seat map", decls)]
+        self.assertIn("flight_booking", routed)
 
 
 if __name__ == "__main__":

@@ -30,11 +30,13 @@ _CABIN_BASE = {
     "business": 610,
     "first": 980,
 }
+_SEAT_COLUMNS = "ABCDEF"
+_OCCUPIED_SEATS = {"1C", "2A", "2F"}
 _AVAILABLE_SEATS = {
     f"{row}{letter}"
     for row in range(1, 7)
-    for letter in "ABCDEF"
-    if f"{row}{letter}" not in {"1C", "2A", "2F"}
+    for letter in _SEAT_COLUMNS
+    if f"{row}{letter}" not in _OCCUPIED_SEATS
 }
 _SEARCH_TTL = timedelta(minutes=10)
 _REVIEW_TTL = timedelta(seconds=90)
@@ -201,14 +203,17 @@ def _build_sample_offers(leg_number: int, segment: dict, search: dict) -> list[d
     travelers = _traveler_units(search["passengers"])
     carriers = (
         ("Northstar Air", 0, 170, 0, "1 carry-on + 1 checked bag",
-         "Changes allowed; fare difference may apply", "Cancel for travel credit"),
+         "Changes allowed; fare difference may apply", "Cancel for travel credit",
+         "Opens 24h before departure; closes 1h prior"),
         ("Atlas Airways", -38, 245, 1, "1 carry-on; checked bag extra",
-         "Changes for a fee", "Non-refundable; taxes may be refundable"),
+         "Changes for a fee", "Non-refundable; taxes may be refundable",
+         "Opens 24h before departure; airport counter check-in may incur a fee"),
         ("Cedar Jet", 65, 155, 0, "1 carry-on + 1 checked bag",
-         "Changes allowed; no change fee", "Refundable to original payment method"),
+         "Changes allowed; no change fee", "Refundable to original payment method",
+         "Opens 48h before departure with priority boarding"),
     )
     offers = []
-    for index, (airline, adjustment, minutes, stops, baggage, changes, cancellation) in enumerate(carriers, start=1):
+    for index, (airline, adjustment, minutes, stops, baggage, changes, cancellation, web_checkin) in enumerate(carriers, start=1):
         departure = ("08:10", "11:40", "16:20")[(index - 1 + leg_number - 1) % 3]
         amount = round(max(40, base + adjustment + stops * 35) * travelers)
         offers.append({
@@ -223,6 +228,7 @@ def _build_sample_offers(leg_number: int, segment: dict, search: dict) -> list[d
             "baggage": baggage,
             "changes": changes,
             "cancellation": cancellation,
+            "web_checkin": web_checkin,
             "source": "sample",
         })
     return offers
@@ -282,14 +288,17 @@ def _live_offers(leg_number: int, segment: dict, search: dict) -> list[dict]:
             "baggage": "Confirm baggage allowance with the operating airline",
             "changes": "Fare changes depend on the airline's live fare rules",
             "cancellation": "Confirm cancellation policy with the operating airline",
+            "web_checkin": "Confirm web check-in window with the operating airline",
             "source": "Google Flights page parsed by Gemini; verify before travel",
         })
     return offers[:5]
 
 
 def _fare_grid(search: dict) -> list[dict]:
-    depart = date.fromisoformat(search["segments"][0]["date"])
     flexibility = search["flexibility_days"]
+    if flexibility <= 0:
+        return []
+    depart = date.fromisoformat(search["segments"][0]["date"])
     base = max(40, _CABIN_BASE[search["cabin"]] - 3)
     travelers = _traveler_units(search["passengers"])
     grid = []
@@ -326,35 +335,60 @@ def _format_search(search: dict) -> str:
         if not offers:
             lines.append("  No flights found for this leg.")
             continue
-        cheapest = min(offers, key=lambda offer: offer["price"])
+        cheapest = min(offers, key=lambda offer: (offer["price"], offer["duration_minutes"]))
+        fastest = min(offers, key=lambda offer: (offer["duration_minutes"], offer["price"]))
         for offer in sorted(offers, key=lambda candidate: candidate["price"]):
             stop_text = "nonstop" if offer["stops"] == 0 else f"{offer['stops']} stop(s)"
-            explanation = _explain_tradeoff(offer, cheapest)
+            explanation = _explain_tradeoff(offer, cheapest, fastest)
             lines.append(
                 f"  {offer['id']} · {offer['airline']} · "
                 f"{offer['departure']}–{offer['arrival']} · "
                 f"{_format_duration(offer['duration_minutes'])} · {stop_text} · "
                 f"{offer['currency']} {offer['price']} total for this leg"
             )
-            lines.append(f"    Bags: {offer['baggage']}. {explanation}")
+            lines.append(f"    Bags: {offer['baggage']}. Check-in: {offer['web_checkin']}. {explanation}")
+    if search["dry_run"]:
+        if search["scenario"] == "seat_map_unavailable":
+            lines.extend(("", "Sample seat map: unavailable in this scenario (seat selection can be skipped)."))
+        else:
+            lines.extend(("", "Sample seat map: rows 1–6 (A–F); occupied: 1C, 2A, 2F (or call operation=seat_map)."))
     if search["fare_grid"]:
+        best_date = min(search["fare_grid"], key=lambda item: item["estimated_total"])
         lines.extend(("", "Nearby-date fare grid (estimates, not live quotes):"))
         lines.extend(
             f"  {item['date']} · about USD {item['estimated_total']}"
             for item in search["fare_grid"]
         )
+        lines.append(f"  Best estimated date: {best_date['date']} (about USD {best_date['estimated_total']}).")
     return "\n".join(lines)
 
 
-def _explain_tradeoff(offer: dict, cheapest: dict) -> str:
+def _explain_tradeoff(offer: dict, cheapest: dict, fastest: dict | None = None) -> str:
     if offer["id"] == cheapest["id"]:
+        if fastest and fastest["id"] != offer["id"]:
+            extra_min = offer["duration_minutes"] - fastest["duration_minutes"]
+            if extra_min > 0:
+                return (
+                    f"Lowest price shown; takes {_format_duration(extra_min)} longer "
+                    f"than fastest option ({fastest['airline']})."
+                )
         return "Lowest price shown; compare the connection and total travel time."
     difference = offer["price"] - cheapest["price"]
+    parts = [f"About USD {difference} more than the lowest fare"]
+    time_diff = cheapest["duration_minutes"] - offer["duration_minutes"]
+    if time_diff > 0:
+        parts.append(f"{_format_duration(time_diff)} faster")
+    elif time_diff < 0:
+        parts.append(f"{_format_duration(-time_diff)} slower")
     if offer["stops"] == 0 and cheapest["stops"] > 0:
-        return f"About USD {difference} more for a nonstop flight and less connection risk."
+        parts.append(f"nonstop vs {cheapest['stops']} stop(s)")
+    elif offer["stops"] < cheapest["stops"]:
+        parts.append(f"fewer stops ({offer['stops']} vs {cheapest['stops']})")
     if "Refundable" in offer["cancellation"]:
-        return f"About USD {difference} more, with a refundable fare condition."
-    return f"About USD {difference} more than the lowest fare; compare duration and fare rules."
+        parts.append("refundable fare")
+    elif "no change fee" in offer["changes"].lower():
+        parts.append("no change fee")
+    return "; ".join(parts) + "."
 
 
 def _search(params: dict, player=None) -> str:
@@ -491,8 +525,10 @@ def _review_text(review: dict) -> str:
         f"Travelers: {', '.join(review['passenger_names'])}",
         f"Contact: {review['contact_email']} · {review['contact_phone']}",
     ]
-    if search["scenario"] == "seat_map_unavailable" or not search["dry_run"] and review["seats"]:
+    if search["scenario"] == "seat_map_unavailable":
         lines.append("Seat map unavailable; no seat has been reserved.")
+    elif not search["dry_run"]:
+        lines.append("Live seat maps are unavailable; no seat has been reserved.")
     seat_by_leg = {item["leg"]: item["seat"] for item in review["seats"]}
     for item in review["selected"]:
         offer = item["offer"]
@@ -505,6 +541,7 @@ def _review_text(review: dict) -> str:
             f"{offer['stops']} stop(s) · {offer['currency']} {offer['price']}",
             f"Seat: {seat_by_leg.get(item['leg'], 'not selected')}",
             f"Baggage: {offer['baggage']}",
+            f"Web check-in: {offer.get('web_checkin', 'Verify check-in window with the airline')}",
             f"Changes: {offer['changes']}",
             f"Cancellation: {offer['cancellation']}",
         ])
@@ -647,6 +684,10 @@ def _complete_review_impl(review_id: str, player=None) -> str:
                 "seat": next((seat["seat"] for seat in review["seats"] if seat["leg"] == item["leg"]), None),
                 "fare_rules": {
                     "baggage": item["offer"]["baggage"],
+                    "web_checkin": item["offer"].get(
+                        "web_checkin",
+                        "Verify check-in window with the airline",
+                    ),
                     "changes": item["offer"]["changes"],
                     "cancellation": item["offer"]["cancellation"],
                 },
@@ -723,12 +764,50 @@ def _confirm_review(params: dict, player=None) -> str:
     if confirm.pending_title():
         return "Another approval is already waiting on the HUD. Resolve that first."
 
+    _record_event("confirm_requested", {
+        "review_id": review_id,
+        "search_id": review["search_id"],
+        "total": review["total"],
+    })
     return confirm.request(
         key="flight_booking",
         title="Approve simulated flight payment handoff",
         detail=_review_text(review),
         run=lambda: _complete_review(review_id, player),
     )
+
+
+def _seat_map(params: dict, player=None) -> str:
+    search_id = str(params.get("search_id", "")).strip().lower()
+    search = _read_search(search_id)
+    if search["scenario"] == "seat_map_unavailable" or not search["dry_run"]:
+        text = (
+            f"Seat map unavailable for search {search_id}. "
+            "Continue to review without selecting seats."
+        )
+        _show(player, "Flight Seat Map", text)
+        return text
+
+    leg = params.get("leg")
+    if leg is not None:
+        if isinstance(leg, bool) or not isinstance(leg, int) or not 1 <= leg <= len(search["segments"]):
+            raise ValueError("Seat map leg numbers start at 1.")
+        legs = [leg]
+    else:
+        legs = list(range(1, len(search["segments"]) + 1))
+
+    lines = [f"Sample seat map for search {search_id} (X = occupied):"]
+    for leg_num in legs:
+        segment = search["segments"][leg_num - 1]
+        lines.append(f"Leg {leg_num}: {segment['origin']} → {segment['destination']} · {segment['date']}")
+        for row in range(1, 7):
+            left = " ".join(f"{row}{c}" if f"{row}{c}" in _AVAILABLE_SEATS else " X" for c in "ABC")
+            right = " ".join(f"{row}{c}" if f"{row}{c}" in _AVAILABLE_SEATS else " X" for c in "DEF")
+            lines.append(f"  Row {row}: {left}  |  {right}")
+    _record_event("seat_map_viewed", {"search_id": search_id, "legs": legs})
+    report = "\n".join(lines)
+    _show(player, "Flight Seat Map", report)
+    return report
 
 
 def _list_itineraries() -> str:
@@ -764,6 +843,8 @@ def flight_booking(parameters: dict, player=None, **_context) -> str:
     try:
         if operation == "search":
             return _search(params, player)
+        if operation == "seat_map":
+            return _seat_map(params, player)
         if operation == "review":
             return _request_review(params, player)
         if operation == "confirm":
@@ -772,7 +853,7 @@ def flight_booking(parameters: dict, player=None, **_context) -> str:
             return _list_itineraries()
         if operation == "replay":
             return _replay_log()
-        return "Choose operation search, review, confirm, saved, or replay."
+        return "Choose operation search, seat_map, review, confirm, saved, or replay."
     except (ValueError, TypeError) as exc:
         return f"Flight booking could not complete {operation}: {exc}"
     except OSError as exc:
@@ -795,7 +876,7 @@ TOOL = {
         "properties": {
             "operation": {
                 "type": "STRING",
-                "enum": ["search", "review", "confirm", "saved", "replay"],
+                "enum": ["search", "seat_map", "review", "confirm", "saved", "replay"],
                 "description": "Workflow step. Defaults to search.",
             },
             "trip_type": {
@@ -839,6 +920,7 @@ TOOL = {
                 "description": "Dry-run failure scenario for testing.",
             },
             "search_id": {"type": "STRING", "description": "ID returned by search."},
+            "leg": {"type": "INTEGER", "description": "Optional 1-based leg number for seat_map."},
             "choices": {
                 "type": "ARRAY",
                 "description": "For review: exactly one {leg, offer_id} selection per leg; legs start at 1.",

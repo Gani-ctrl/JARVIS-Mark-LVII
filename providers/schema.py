@@ -133,6 +133,9 @@ _INTENT_KEYWORDS: dict[str, tuple[str, ...]] = {
     "circuit_diagram":  ("circuit", "schematic", "block diagram", "wiring diagram",
                          "signal flow", "voltage divider", "resistor"),
     "flight_finder":    ("flight", "fly to", "airfare", "plane ticket"),
+    "flight_booking":   ("flight", "fly to", "airfare", "plane ticket", "book flight",
+                         "flight booking", "itinerary", "pnr", "seat map", "web check-in",
+                         "fare rules", "baggage"),
 }
 
 # Always included regardless of intent — the model needs these every turn.
