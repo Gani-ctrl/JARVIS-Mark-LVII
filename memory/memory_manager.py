@@ -208,6 +208,19 @@ _CATEGORY_LABELS = {
 _IDENTITY_FIELDS = ["name", "age", "birthday", "city", "job",
                     "language", "school", "nationality"]
 
+# Facts the person told JARVIS in the first-run onboarding conversation
+# (core/onboarding_flow.py), phrased as instructions the model can act on
+# rather than bare "Key: value" lines.
+_IDENTITY_PHRASES = {
+    "preferred_language": (
+        "Prefers replies in: {} (if their current message is in a different "
+        "language, answer in that language instead)"),
+    "working_hours": (
+        "Usual working hours: {} (treat times outside this as their free time "
+        "when suggesting reminders or scheduling)"),
+    "help_wanted": "Mainly wants help with: {}",
+}
+
 
 def format_memory_for_prompt(memory: dict | None = None, person_id: str | None = None) -> str:
     if memory is None:
@@ -232,7 +245,11 @@ def format_memory_for_prompt(memory: dict | None = None, person_id: str | None =
         if key in _IDENTITY_FIELDS:
             continue
         val = _entry_value(entry)
-        if val:
+        if not val:
+            continue
+        if key in _IDENTITY_PHRASES:  # answers from the onboarding conversation
+            core_lines.append(_IDENTITY_PHRASES[key].format(val))
+        else:
             core_lines.append(f"{_pretty(key).title()}: {val}")
 
     rest: list[tuple[str, str, str, str]] = []
@@ -437,6 +454,19 @@ def forget(key: str, category: str = "notes", person_id: str | None = None) -> s
 
 
 forget_memory = forget
+
+
+def delete_all_memory(person_id: str | None = None) -> bool:
+    """Delete everything stored for one person (the 'delete all' button).
+    Returns True if a memory file existed and was removed."""
+    path = _resolve_memory_path(person_id)
+    with _lock:
+        try:
+            path.unlink()
+            print(f"[Memory] Deleted all memory for {person_id or _active_person_id or 'default'}")
+            return True
+        except FileNotFoundError:
+            return False
 
 _SESSION_MAX = 5
 

@@ -4666,6 +4666,10 @@ class MainWindow(QMainWindow):
         if not self._ready:
             self.hud.state = "LIMITED MODE"
             QTimer.singleShot(120, self._show_setup)
+        else:
+            # Configured install: finish (or resume) the getting-to-know-you
+            # conversation if it was never completed. No-op once complete.
+            QTimer.singleShot(1500, self._maybe_start_onboarding_chat)
 
         sc_mute = QShortcut(QKeySequence("F4"), self)
         sc_mute.activated.connect(self._toggle_mute)
@@ -5896,6 +5900,14 @@ class MainWindow(QMainWindow):
         mem_btn.setStyleSheet(_BTN_STYLE_DIM)
         mem_btn.clicked.connect(self._open_memory_panel)
         lay.addWidget(mem_btn)
+
+        about_btn = QPushButton("👤  What I know about you")
+        about_btn.setFixedHeight(32)
+        about_btn.setFont(QFont("Segoe UI", 9))
+        about_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        about_btn.setStyleSheet(_BTN_STYLE_DIM)
+        about_btn.clicked.connect(self._open_about_you)
+        lay.addWidget(about_btn)
 
         plugin_btn = QPushButton("🧩  Plugins")
         plugin_btn.setFixedHeight(32)
@@ -7162,6 +7174,27 @@ class MainWindow(QMainWindow):
         self._centre_overlay(ov)
         self._memory_overlay = ov
 
+    # ── First conversation + "What I know about you" ─────────────────────────
+
+    def _maybe_start_onboarding_chat(self):
+        """Run the getting-to-know-you conversation if it is not finished yet.
+        Safe to call repeatedly: it never re-asks anything already answered,
+        skipped or known, and does nothing once the flow is complete."""
+        try:
+            from core.onboarding_flow import OnboardingFlow
+            from gui.onboarding_chat import FirstConversationDialog
+            if OnboardingFlow().is_complete():
+                return
+            FirstConversationDialog(self).exec()
+            self._log.append_log("SYS: Onboarding answers are stored locally — "
+                                 "Settings → What I know about you.")
+        except Exception as e:  # onboarding must never block the assistant
+            self._log.append_log(f"SYS: Onboarding unavailable: {e}")
+
+    def _open_about_you(self):
+        from gui.onboarding_chat import AboutYouDialog
+        AboutYouDialog(self).exec()
+
     # ── Irreversible-action confirmation ─────────────────────────────────────
 
     def _show_confirm_banner(self, title: str, detail: str):
@@ -7337,6 +7370,7 @@ class MainWindow(QMainWindow):
             self._log.append_log(
                 "SYS: Limited Mode active — AI features unavailable until Gemini is configured in Settings → AI Engine & Models."
             )
+        QTimer.singleShot(400, self._maybe_start_onboarding_chat)
 
     def _on_setup_done(self, key: str, os_name: str):
         from memory.config_manager import save_api_keys
@@ -7653,3 +7687,6 @@ class JarvisUI:
     def stop_speaking(self):
         if not self.muted:
             self.set_state("LISTENING")
+
+
+
