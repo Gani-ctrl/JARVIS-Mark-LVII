@@ -1,16 +1,8 @@
 """
-Local file intelligence for JARVIS — lightweight, permission-gated RAG.
+Local file & memory intelligence for JARVIS — persistent, permission-gated RAG.
 
-Indexes only folders the user explicitly chooses. Never scans the whole
-filesystem. Uses scikit-learn TfidfVectorizer (already installed) for
-document search — no large embedding model download, no vector database,
-runs entirely on CPU.
-
-Design principles:
-  * Opt-in: the user selects which folders to index
-  * Transparent: every indexed file is listed and can be removed
-  * Local: index lives in memory/data/rag_index.json, never leaves the machine
-  * Mutable: add folders, remove folders, rebuild the index at any time
+Indexes only folders the user explicitly chooses and persists the extracted
+corpus to data/rag_index.json so the RAG index survives restarts immediately.
 """
 
 from __future__ import annotations
@@ -25,11 +17,11 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from memory import config_manager
 from memory.config_manager import get_plugin_config, save_plugin_config
+from memory.memory_manager import rag_recall_memory
 
 _NAMESPACE = "rag"
 _INDEX_PATH = config_manager.get_base_dir() / "data" / "rag_index.json"
 
-# File types we can actually read as text (or extract with installed readers)
 _TEXT_EXTENSIONS = {
     ".txt", ".md", ".py", ".js", ".ts", ".html", ".css", ".json", ".xml",
     ".csv", ".log", ".ini", ".yaml", ".yml", ".toml", ".cfg", ".conf",
@@ -38,60 +30,92 @@ _TEXT_EXTENSIONS = {
 }
 _RICH_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".pptx"}
 _ALL_INDEXABLE_EXTENSIONS = _TEXT_EXTENSIONS | _RICH_EXTENSIONS
-
-_MAX_FILE_BYTES = 10_000_000   # skip files larger than 10 MB
+_MAX_FILE_BYTES = 10_000_000
 
 
 class RagIndex:
-    """In-memory TF-IDF index over user-chosen folders."""
+    """Persistent TF-IDF RAG index over user-chosen folders + user memory."""
 
-    def __init__(self):
-        self._folders: list[str] = []      # absolute paths
-        self._files: list[dict] = []       # {path, name, text}
+    def __init__(self, index_path: Path | None = None):
+        self._index_path = Path(index_path) if index_path else _INDEX_PATH
+        self._folders: list[str] = []
+        self._files: list[dict] = []
         self._vectorizer: Optional[TfidfVectorizer] = None
         self._matrix = None
         self._loaded = False
 
-    # ── persistence ──────────────────────────────────────────────────
+    def _fit_matrix(self) -> None:
+        if not self._files:
+            self._vectorizer = None
+            self._matrix = None
+            return
+        corpus = [d["text"] for d in self._files]
+        self._vectorizer = TfidfVectorizer(
+            stop_words="english",
+            max_features=20000,
+            ngram_range=(1, 2),
+        )
+        self._matrix = self._vectorizer.fit_transform(corpus)
+
+    def _save_disk_cache(self) -> None:
+        try:
+            self._index_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {"folders": self._folders, "files": self._files}
+            self._index_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
 
     def _load_stored(self) -> None:
-        """Read the stored folder list from config (not the index itself)."""
         stored = get_plugin_config(_NAMESPACE)
         self._folders = stored.get("folders", [])
+        if self._index_path.exists():
+            try:
+                payload = json.loads(self._index_path.read_text(encoding="utf-8"))
+                if isinstance(payload, dict):
+                    if not self._folders:
+                        self._folders = payload.get("folders", [])
+                    self._files = payload.get("files", [])
+                    self._fit_matrix()
+                    return
+            except Exception:
+                pass
+        if self._folders:
+            self._rebuild()
 
-    def _save_stored(self) -> None:
-        save_plugin_config(_NAMESPACE, {"folders": self._folders})
-
-    # ── folder management ────────────────────────────────────────────
-
-    def folders(self) -> list[str]:
+    def _ensure_loaded(self) -> None:
         if not self._loaded:
             self._load_stored()
             self._loaded = True
+
+    def _save_stored(self) -> None:
+        save_plugin_config(_NAMESPACE, {"folders": self._folders})
+        self._save_disk_cache()
+
+    def folders(self) -> list[str]:
+        self._ensure_loaded()
         return list(self._folders)
 
     def add_folder(self, path: str) -> str:
         p = str(Path(path).expanduser().resolve())
         if not Path(p).is_dir():
             return f"Not a directory: {p}"
-        if not self._loaded:
-            self._load_stored()
-            self._loaded = True
+        self._ensure_loaded()
         already = p in self._folders
         if not already:
             self._folders.append(p)
-            self._save_stored()
         self._rebuild()
+        self._save_stored()
         verb = "Re-indexed" if already else "Indexing completed"
         return f"{verb}: {p} ({self._count_files(p)} files found)"
 
     def remove_folder(self, path: str) -> str:
+        self._ensure_loaded()
         p = str(Path(path).expanduser().resolve())
         if p not in self._folders:
             return f"Not indexed: {p}"
         self._folders.remove(p)
-        self._save_stored()
         self._rebuild()
+        self._save_stored()
         return f"Removed from index: {p}"
 
     def clear(self) -> None:
@@ -99,13 +123,12 @@ class RagIndex:
         self._files = []
         self._vectorizer = None
         self._matrix = None
+        self._loaded = True
         self._save_stored()
-
-    # ── indexing ─────────────────────────────────────────────────────
 
     def _count_files(self, folder: str) -> int:
         n = 0
-        for root, _dirs, files in os.walk(folder):
+        for _root, _dirs, files in os.walk(folder):
             for f in files:
                 if Path(f).suffix.lower() in _ALL_INDEXABLE_EXTENSIONS:
                     n += 1
@@ -118,7 +141,7 @@ class RagIndex:
                 return None
             if ext == ".pdf":
                 try:
-                    import pdfplumber  # type: ignore
+                    import pdfplumber
                     with pdfplumber.open(str(path)) as pdf:
                         pages = [pg.extract_text() or "" for pg in pdf.pages[:40]]
                     txt = "\n".join(pages).strip()
@@ -127,7 +150,7 @@ class RagIndex:
                 except Exception:
                     pass
                 try:
-                    import PyPDF2  # type: ignore
+                    import PyPDF2
                     reader = PyPDF2.PdfReader(str(path))
                     pages = [pg.extract_text() or "" for pg in reader.pages[:40]]
                     return "\n".join(pages).strip() or None
@@ -135,14 +158,14 @@ class RagIndex:
                     return None
             if ext == ".docx":
                 try:
-                    import docx  # type: ignore
+                    import docx
                     d = docx.Document(str(path))
                     return "\n".join(p.text for p in d.paragraphs if p.text).strip() or None
                 except Exception:
                     return None
             if ext == ".xlsx":
                 try:
-                    import openpyxl  # type: ignore
+                    import openpyxl
                     wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
                     rows: list[str] = []
                     for ws in wb.worksheets[:10]:
@@ -156,7 +179,7 @@ class RagIndex:
                     return None
             if ext == ".pptx":
                 try:
-                    from pptx import Presentation  # type: ignore
+                    from pptx import Presentation
                     prs = Presentation(str(path))
                     texts: list[str] = []
                     for slide in prs.slides[:60]:
@@ -172,7 +195,6 @@ class RagIndex:
             return None
 
     def _rebuild(self) -> None:
-        """Re-read all indexed folders and rebuild the TF-IDF matrix."""
         docs: list[dict] = []
         for folder in self._folders:
             root = Path(folder)
@@ -194,24 +216,10 @@ class RagIndex:
                     })
 
         self._files = docs
-
-        if not docs:
-            self._vectorizer = None
-            self._matrix = None
-            return
-
-        corpus = [d["text"] for d in docs]
-        self._vectorizer = TfidfVectorizer(
-            stop_words="english",
-            max_features=20000,
-            ngram_range=(1, 2),
-        )
-        self._matrix = self._vectorizer.fit_transform(corpus)
-
-    # ── search ───────────────────────────────────────────────────────
+        self._fit_matrix()
 
     def search(self, query: str, top_k: int = 5) -> list[dict]:
-        """Return the top_k most relevant documents for `query`."""
+        self._ensure_loaded()
         if self._vectorizer is None or self._matrix is None or not self._files:
             return []
 
@@ -232,6 +240,7 @@ class RagIndex:
         return results
 
     def stats(self) -> dict:
+        self._ensure_loaded()
         return {
             "folders": len(self._folders),
             "files": len(self._files),
@@ -239,7 +248,6 @@ class RagIndex:
         }
 
 
-# Singleton instance
 _index: Optional[RagIndex] = None
 
 
@@ -249,8 +257,6 @@ def get_index() -> RagIndex:
         _index = RagIndex()
     return _index
 
-
-# ── Tool-shaped helpers the LLM can call ─────────────────────────────
 
 def rag_add_folder(path: str) -> str:
     return get_index().add_folder(path)
@@ -272,37 +278,39 @@ def rag_stats() -> str:
 
 
 def rag_search(query: str, top_k: int = 5) -> str:
-    """Search the local document index and return a formatted summary."""
-    results = get_index().search(query, top_k=top_k)
-    if not results:
-        return "No relevant documents found in your indexed folders."
-    lines = [f"Found {len(results)} relevant document(s):"]
-    for r in results:
-        lines.append(
-            f"  • {r['name']} (relevance {r['score']}) — {r['path']}"
-        )
-        lines.append(f"    {r['snippet'][:200]}…")
+    """Search both the active user's persistent RAG memory and locally indexed documents."""
+    doc_results = get_index().search(query, top_k=top_k)
+    mem_results = rag_recall_memory(query, limit=min(3, top_k))
+
+    if not doc_results and not mem_results:
+        return "No relevant memories or documents found in your indexed folders."
+
+    lines: list[str] = []
+    if mem_results:
+        lines.append(f"Matched {len(mem_results)} personal memory item(s):")
+        for m in mem_results:
+            lines.append(f"  • [{m['category']}] {m['key']}: {m['value']} (score {m['score']})")
+    if doc_results:
+        lines.append(f"Found {len(doc_results)} relevant document(s):")
+        for r in doc_results:
+            lines.append(f"  • {r['name']} (relevance {r['score']}) — {r['path']}")
+            lines.append(f"    {r['snippet'][:200]}…")
     return "\n".join(lines)
 
-
-# ── Tool declaration (auto-discovered by core/action_loader.py) ────────────
 
 TOOL = {
     "name": "rag_search",
     "description": (
-        "Search the user's locally indexed documents and return relevant "
-        "snippets. Only works for folders the user has explicitly added to "
-        "the index (rag_add_folder / rag_remove_folder). Never indexes the "
-        "whole filesystem without permission. Results include file paths and "
-        "short excerpts — read the full file with file_controller if needed."
+        "Search the user's persistent personal memory and locally indexed documents. "
+        "Only searches folders the user has explicitly added via rag_add_folder."
     ),
-    "brief": "Search locally indexed documents.",
+    "brief": "Search persistent memory and locally indexed documents.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "query": {
                 "type": "STRING",
-                "description": "What to search for in the indexed documents.",
+                "description": "What to search for in memory and indexed documents.",
             },
             "top_k": {
                 "type": "INTEGER",
