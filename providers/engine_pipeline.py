@@ -233,18 +233,28 @@ class PipelineEngine:
         if not self.caps.get("tools") or not self._all_declarations:
             return self._tools
 
-        # Find the last user message to route from.
-        query = ""
-        for msg in reversed(self._messages()):
-            if msg.get("role") == "user":
-                query = msg.get("content", "") or ""
+        query, follow_up = "", ""
+        for index in range(len(self._history) - 1, -1, -1):
+            msg = self._history[index]
+            if msg["role"] == "user":
+                query = msg.get("content", "")
+                if isinstance(query, list):
+                    query = " ".join(part.get("text", "") for part in query if part.get("type") == "text")
+                for earlier in reversed(self._history[:index]):
+                    if earlier["role"] == "user":
+                        break
+                    if earlier["role"] == "tool":
+                        if earlier["content"].startswith("status=ask "):
+                            follow_up = earlier["name"]
+                        break
                 break
 
         if not query.strip():
             return self._tools
 
         max_tools = self.caps.get("max_tools") or 10
-        routed = schema.intent_route(query, self._all_declarations, max_tools=max_tools)
+        routed = schema.intent_route(query, self._all_declarations, max_tools=max_tools,
+                                     follow_up=follow_up)
         fmt = self.caps.get("tool_format")
         if fmt == "prompt":
             # Prompt-mode: declarations go into the system prompt, not as

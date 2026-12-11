@@ -130,6 +130,8 @@ _INTENT_KEYWORDS: dict[str, tuple[str, ...]] = {
     "desktop_control":  ("wallpaper", "desktop", "tidy"),
     "weather_report":   ("weather",),
     "youtube_video":    ("youtube", "play video", "video"),
+    "circuit_diagram":  ("circuit", "schematic", "block diagram", "wiring diagram",
+                         "signal flow", "voltage divider", "resistor"),
     "flight_finder":    ("flight", "fly to", "airfare", "plane ticket"),
 }
 
@@ -144,15 +146,18 @@ _DEFAULT_FALLBACK: tuple[str, ...] = (
 
 
 def intent_route(query: str, all_decls: list[dict],
-                 max_tools: int = 10) -> list[dict]:
+                 max_tools: int = 10, follow_up: str = "") -> list[dict]:
     """Return only the tools relevant to `query`, plus the always-on essentials.
 
     Matches lowercase keywords against the query. If nothing matches, falls
     back to a small general-purpose set. Capped at `max_tools` so a small
-    model never drowns.
+    model never drowns. Keep the tool that asked for a clarification available
+    on the next user turn, even for a short reply without matching words.
     """
     q = query.lower()
     wanted: set[str] = set(_ALWAYS_ON)
+    if follow_up:
+        wanted.add(follow_up)
 
     for name, keywords in _INTENT_KEYWORDS.items():
         if any(kw in q for kw in keywords):
@@ -163,8 +168,8 @@ def intent_route(query: str, all_decls: list[dict],
         wanted.update(_DEFAULT_FALLBACK)
 
     # Build result: always-on first, then intent-matched, in original order.
-    wanted_list = [n for n in _ALWAYS_ON if n in wanted] + \
-                  [n for n in wanted if n not in _ALWAYS_ON]
+    priority = (*_ALWAYS_ON, follow_up) if follow_up and follow_up not in _ALWAYS_ON else _ALWAYS_ON
+    wanted_list = [*priority, *(n for n in wanted if n not in priority)]
 
     decl_by_name = {}
     for d in all_decls:
