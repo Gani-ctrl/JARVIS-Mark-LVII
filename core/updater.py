@@ -379,13 +379,14 @@ def check_github_latest(
     resp.raise_for_status()
     data = resp.json()
     latest_tag = str(data.get("tag_name") or "").strip().lstrip("vV")
+    cur_ver = Path(version_file).read_text(encoding="utf-8").strip() if Path(version_file).exists() else "0.6.5"
     mgr.state["last_check"] = _utc_now().isoformat()
-    if latest_tag and _parse_version(latest_tag) > _parse_version(mgr.current_version()):
+    if latest_tag and _parse_version(latest_tag) > _parse_version(cur_ver):
         mgr.status = "update_available"
     else:
         mgr.status = "up_to_date"
     mgr._save_state()
-    return {"current": mgr.current_version(), "latest": latest_tag, "status": mgr.status}
+    return {"current": cur_ver, "latest": latest_tag, "status": mgr.status}
 
 
 def start_background_auto_check(repo: str = "mohitraj8503/JARVIS-Mark-LVII") -> threading.Thread | None:

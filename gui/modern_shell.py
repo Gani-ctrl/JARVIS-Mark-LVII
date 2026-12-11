@@ -2142,12 +2142,14 @@ class SettingsWorkspace(QWidget):
 
     # ── 8. Software Updates ─────────────────────────────────────────────────
     def _page_updates(self) -> QWidget:
+        from pathlib import Path
         from core import updater
 
         mgr = updater.UpdateManager("VERSION", "config/updater_state.json", b"")
+        cur_ver = Path("VERSION").read_text(encoding="utf-8").strip() if Path("VERSION").exists() else "0.6.5"
         page, lay, status = self._page_shell(
             "Software Updates",
-            f"Current version: v{mgr.current_version()}  •  Channel: {mgr.state.get('channel', 'stable')}",
+            f"Current version: v{cur_ver}  •  Channel: {mgr.state.get('channel', 'stable')}",
         )
 
         auto_chk = ModernToggle(bool(mgr.state.get("auto_check", True)))
