@@ -2136,6 +2136,9 @@ class SettingsWorkspace(QWidget):
 
         save_btn.clicked.connect(_save_asst)
         lay.addWidget(save_btn)
+        lay.addWidget(status)
+        lay.addStretch()
+        return page
 
     # ── 8. Software Updates ─────────────────────────────────────────────────
     def _page_updates(self) -> QWidget:
@@ -2176,7 +2179,4 @@ class SettingsWorkspace(QWidget):
         chk_btn.clicked.connect(_do_check)
         lay.addWidget(chk_btn)
         lay.addStretch(1)
-        return page
-        lay.addWidget(status)
-        lay.addStretch()
         return page
