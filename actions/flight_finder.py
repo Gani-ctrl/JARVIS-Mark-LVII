@@ -2,11 +2,11 @@
 import json
 import re
 import subprocess
-import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlencode
 
-from config import is_windows, is_mac, is_linux
+from config import is_windows, is_mac
 
 def _get_base_dir() -> Path:
     from memory.config_manager import get_base_dir
@@ -104,18 +104,17 @@ def _build_google_flights_url(
 
     # Google Flights accepts these query params for pre-filling
     if return_date:
-        trip = f"Flights+from+{origin}+to+{destination}+on+{date}+returning+{return_date}"
+        trip = f"Flights from {origin} to {destination} on {date} returning {return_date}"
     else:
-        trip = f"Flights+from+{origin}+to+{destination}+on+{date}"
+        trip = f"Flights from {origin} to {destination} on {date}"
 
-    return (
-        f"{base}"
-        f"?q={trip}"
-        f"&tfs=CBwQAhoeEgoyMDI1LTAzLTE1agcIARIDSVNUcgcIARIDTEhS"   
-        f"&curr=USD"
-        f"&cabin={cabin_code}"
-        f"&adults={passengers}"
-    )
+    query = urlencode({
+        "q": trip,
+        "curr": "USD",
+        "cabin": cabin_code,
+        "adults": max(1, passengers),
+    })
+    return f"{base}?{query}"
 
 
 
@@ -147,7 +146,6 @@ def _parse_flights_with_gemini(
     destination: str,
     date:        str,
 ) -> list[dict]:
-    from google import genai as _genai
     from google.genai import types
 
     prompt  = (
@@ -361,7 +359,11 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "flight_finder",
-    "description": "Searches Google Flights and speaks the best options.",
+    "description": (
+        "Searches live Google Flights page text for a single one-way or return route. "
+        "For multi-city comparisons, fare review, sample booking, and approval-gated "
+        "simulated payment handoff, use flight_booking."
+    ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
