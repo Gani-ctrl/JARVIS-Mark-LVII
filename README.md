@@ -92,6 +92,10 @@ stateDiagram-v2
 
 ---
 
+## First Conversation (Onboarding)
+
+After setup, JARVIS asks five optional questions (name, what you do, what you want help with, working hours, language), stores the answers **only on your computer**, and uses them in conversation. Edit or delete everything anytime from Settings → **What I know about you**. Details: [docs/ONBOARDING.md](docs/ONBOARDING.md).
+
 ## Developer Setup (From Source)
 
 ```powershell
