@@ -43,14 +43,15 @@ def verify_pnr(page, pnr: str, state) -> dict:
     return details
 
 
-def write_itinerary(state, pnr: str, fare: dict, path: Path) -> Path:
+def write_itinerary(state, pnr: str, fare: dict, path: Path,
+                    dry_run: bool = True) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {
         "pnr": pnr,
         "run_id": state.run_id,
         "booked_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "dry_run": True,
+        "dry_run": dry_run,
         "intent": state.intent,
         "origin": state.origin_code,
         "destination": state.dest_code,

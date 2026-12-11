@@ -46,19 +46,29 @@ def _say(player, text):
 def run(parameters: dict, player=None, session_memory=None) -> str:
     request = (parameters or {}).get("request", "")
     if not request:
-        return "Sir, tell me the booking request, e.g. 'book 2 tickets Pune to Delhi on 20 Dec in 3A'."
+        return ("Sir, tell me the booking request, e.g. 'book 2 tickets "
+                "Pune to Delhi on 20 Dec in 3A'.")
     _say(player, "Starting train booking — this runs in the background.")
 
     result = {}
 
     def work():
         try:
+            from train_booking.config import dry_run
             from train_booking.runner import run_booking
-            state = run_booking(request)
+            # The plugin has no console: interactive prompts (station choice,
+            # passenger details, captcha handoff, fare approval) get blank
+            # answers, so the run only completes fully-specified requests and
+            # always stops at the payment gate. Use the CLI for interactive
+            # bookings — see train_booking/README.md.
+            state = run_booking(request, ask=lambda q: "",
+                                inp=lambda prompt="": "")
+            paid_note = ("Dry run — nothing was paid."
+                         if dry_run() else "Payment was approved.")
             result["text"] = (
                 f"Train booking finished. PNR {state.pnr}. "
                 f"Fare Rs.{(state.fare or {}).get('total', 0)}. "
-                "Itinerary saved locally — dry run, nothing was paid.")
+                f"Itinerary saved locally. {paid_note}")
         except Exception as e:  # never raise out of a plugin
             result["text"] = f"Sir, train booking stopped: {e}"
         _say(player, result["text"])

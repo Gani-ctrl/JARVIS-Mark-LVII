@@ -1,9 +1,6 @@
 """Login / captcha handoff: stop, save state, wait for a human, then resume."""
 from __future__ import annotations
 
-import sys
-
-from .errors import SessionTimeoutError
 from .search import _tb, goto
 
 
@@ -23,8 +20,8 @@ def login_handoff(page, state, store, replay, base_url: str,
     """Pause at the login/captcha screen until a human confirms.
 
     Saves state first so the run can resume at this exact stage. If the site
-    reports a session timeout afterwards, raises SessionTimeoutError once so
-    the runner can hand off again.
+    shows a session-timeout card after the human confirms, it asks once more
+    and clicks through the re-login button before continuing.
     """
     store.save(state)          # state.stage is already 'login_handoff'
     replay.step("login_handoff",

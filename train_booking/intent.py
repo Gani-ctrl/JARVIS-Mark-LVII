@@ -202,7 +202,9 @@ def parse_intent(text: str, ask=None, today: date | None = None) -> BookingInten
     travel_date = _extract_date(raw)
     tclass = _extract_class(raw)
     count = _extract_count(raw)
-    quota = "TQ" if "tatkal" in low else "PT" if "premium tatkal" in low else "GN"
+    quota = ("PT" if "premium tatkal" in low
+             else "TQ" if "tatkal" in low
+             else "GN")
 
     def ask_once(question: str) -> str:
         if ask is None:

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import availability as avail
 from . import handoff, passengers as pax_mod, payment_gate, pnr as pnr_mod
+from .errors import IntentError
 from . import search as search_mod
 from .config import base_url, dry_run, headless, itinerary_path, replay_dir, state_dir
 from .errors import (BookingError, DuplicateBookingError, LayoutChangeError,
@@ -56,6 +57,7 @@ class BookingRunner:
         self._browser = None
         self.page = page          # injected page is used as-is, not owned
         self._owns_browser = page is None
+        self._dry = dry_run()
 
     # -- lifecycle ---------------------------------------------------------
     def _ensure_browser(self):
@@ -173,17 +175,24 @@ class BookingRunner:
                        wait_until="domcontentloaded", timeout=20000)
         info = avail.recheck(self.page)
         want = self.intent.travel_class.upper()
+        need = self.intent.passenger_count
         now = info["statuses"].get(want)
         before = avail.parse_status(
             next((r["classes"].get(want, "")
                   for r in self.state.results
                   if r.get("number") == self.state.chosen_train.get("number")), ""))
-        if now and now.kind == "WL" and before.kind == "AVL":
+        rank = {"AVL": 0, "RAC": 1, "WL": 2, "NONE": 3}
+        worse = False
+        if now is not None and before.kind != "NONE":
+            count_short = now.count is not None and now.count < need
+            worse = (rank.get(now.kind, 3) > rank.get(before.kind, 3)
+                     or now.kind == "NONE" or count_short)
+        if worse:
             raise NoSeatsError(
-                f"Availability changed: {want} was {before.raw} at search, "
-                f"now {now.raw} on re-check. Please pick another class/train.",
-                suggestions=avail._suggest(info["statuses"],
-                                           self.intent.passenger_count))
+                f"Availability changed on re-check: {want} was {before.raw} "
+                f"at search, now {now.raw if now else 'unavailable'} for "
+                f"{need} passenger(s). Please pick another class/train.",
+                suggestions=avail._suggest(info["statuses"], need))
         # back to fare page
         self.page.goto(f"{self.base_url}#/fare?{q}",
                        wait_until="domcontentloaded", timeout=20000)
@@ -228,7 +237,8 @@ class BookingRunner:
             self._save({"itinerary": self.state.itinerary_path})
             return
         path = pnr_mod.write_itinerary(self.state, self.state.pnr,
-                                       self.state.fare, itinerary_path())
+                                       self.state.fare, itinerary_path(),
+                                       dry_run=self._dry)
         self.state.itinerary_path = str(path)
         self._save({"itinerary": str(path)})
 
@@ -284,6 +294,22 @@ class BookingRunner:
                 state.advance()          # -> search
                 self._save({"origin": origin.code, "dest": dest.code})
 
+            # Collect real passenger details once per run (one question each).
+            if not self.state.passengers:
+                pax = pax_mod.prompt_passengers(
+                    self.intent.passenger_count, ask=self.ask)
+                self.intent.passengers = pax
+                self.state.intent = self.intent.to_dict()
+                self.state.passengers = [
+                    {"name": p.name, "age": p.age, "gender": p.gender,
+                     "berth": p.berth} for p in pax]
+                self.store.save(self.state)
+
+            # Tatkal window + past-date check on every run, not just the mock.
+            avail.check_tatkal_window(self.intent.travel_date,
+                                      self.intent.travel_class,
+                                      self.intent.quota)
+
             # duplicate check before any browser work
             self._check_duplicate()
 
@@ -291,9 +317,6 @@ class BookingRunner:
             self._navigate_for_stage(state)
             # land on the search page for stages that need it
             if state.stage == "search":
-                self._stage_search()
-            elif state.stage == "results":
-                state.stage = "search"
                 self._stage_search()
 
             # run remaining stages in order
@@ -331,6 +354,8 @@ class BookingRunner:
             return
         i = self.state.intent
         for rec in records:
+            if rec.get("dry_run"):
+                continue   # dry-run entries never block a real booking
             ri = rec.get("intent", {})
             if (ri.get("origin", "").lower() == i.get("origin", "").lower()
                     and ri.get("destination", "").lower()
@@ -369,6 +394,7 @@ def resume_booking(run_id: str, ask=None, inp=input) -> BookingState:
     runner.state = state
     runner._pw = runner._browser = runner.page = None
     runner._owns_browser = True
+    runner._dry = dry_run()
     # rebuild an intent-like object access: state.intent is a dict, so patch
     # stage fns to read from state.intent dicts where needed.
     runner.intent = _DictIntent(state.intent)

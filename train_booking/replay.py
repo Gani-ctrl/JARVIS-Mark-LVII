@@ -12,7 +12,9 @@ class ReplayLogger:
         self.run_dir = Path(base_dir) / run_id
         self.run_dir.mkdir(parents=True, exist_ok=True)
         self.log_path = self.run_dir / "log.jsonl"
-        self._step = 0
+        # Resume-safe: continue numbering after existing screenshots so a
+        # --resume run never overwrites earlier step_NN.png files.
+        self._step = len(list(self.run_dir.glob("step_*.png")))
 
     @property
     def screenshots(self) -> list[Path]:

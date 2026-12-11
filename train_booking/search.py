@@ -77,7 +77,6 @@ def open_search(page, base_url: str, origin: str, dest: str, date_iso: str,
     if tatkal:
         page.check('[data-tb="search-form"] #tb-tatkal')
     _tb(page, "search-btn").click()
-    _tb(page, "results", timeout=15000) if False else None
     # results page marker: first train row
     try:
         page.locator('[data-tb^="train-"]').first.wait_for(

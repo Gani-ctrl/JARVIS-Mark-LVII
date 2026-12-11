@@ -52,7 +52,10 @@ class BookingState:
     @classmethod
     def from_dict(cls, data: dict) -> "BookingState":
         known = {f for f in cls.__dataclass_fields__}
-        return cls(**{k: v for k, v in data.items() if k in known})
+        state = cls(**{k: v for k, v in data.items() if k in known})
+        if state.stage == "results":   # legacy stage name
+            state.stage = "search"
+        return state
 
 
 class StateStore:

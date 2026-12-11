@@ -116,12 +116,48 @@ class TatkalTests(unittest.TestCase):
         avail.check_tatkal_window(TODAY.fromordinal(TODAY.toordinal() + 1),
                                   "3A", "TQ", now=now)  # should not raise
 
-    gn_only = None
-
     def test_general_quota_never_blocked(self):
         now = datetime.combine(TODAY, time(0, 0))
         avail.check_tatkal_window(TODAY.fromordinal(TODAY.toordinal() + 1),
                                   "SL", "GN", now=now)
+
+    def test_premium_tatkal_is_pt_not_tq(self):
+        intent = parse_intent(
+            f"book 1 ticket Pune to Delhi on {_next_weekday()} "
+            "in 3A premium tatkal")
+        self.assertEqual(intent.quota, "PT")
+        self.assertTrue(intent.tatkal)
+
+
+class ReplayResumeTests(unittest.TestCase):
+    def test_step_counter_continues_after_resume(self):
+        from train_booking.replay import ReplayLogger
+        with tempfile.TemporaryDirectory() as td:
+            r1 = ReplayLogger(td, "run_x")
+            r1.step("a", screenshot=b"\x89PNG fake")
+            r1.step("b", screenshot=b"\x89PNG fake")
+            # simulate resume: new logger on same run dir
+            r2 = ReplayLogger(td, "run_x")
+            entry = r2.step("c", screenshot=b"\x89PNG fake")
+            self.assertEqual(entry["step"], 3)
+            self.assertTrue((r2.run_dir / "step_03.png").exists())
+            self.assertTrue((r2.run_dir / "step_01.png").exists())
+
+
+class PassengerPromptTests(unittest.TestCase):
+    def test_collects_real_details(self):
+        from train_booking.passengers import prompt_passengers
+        answers = iter(["Ravi Kumar, 34, M, LK", ""])
+        pax = prompt_passengers(2, ask=lambda q: next(answers, ""))
+        self.assertEqual(pax[0].name, "Ravi Kumar")
+        self.assertEqual(pax[0].age, 34)
+        self.assertEqual(pax[0].gender, "M")
+        self.assertEqual(pax[1].name, "Passenger 2")  # blank -> default
+
+    def test_invalid_details_fall_back(self):
+        from train_booking.passengers import prompt_passengers
+        pax = prompt_passengers(1, ask=lambda q: "yes")
+        self.assertEqual(pax[0].name, "Passenger 1")
 
 
 class DuplicateTests(unittest.TestCase):
@@ -205,7 +241,7 @@ class MockSiteTests(unittest.TestCase):
                 return "NDLS"
             if "PUNE" in q:
                 return "PUNE"
-            return next(extra, "yes")
+            return ""   # passenger prompts etc -> defaults
         return ask
 
     def _runner(self, text, ask_answers=None, inp_answers=None):

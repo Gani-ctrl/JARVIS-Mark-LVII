@@ -35,7 +35,7 @@ cp .env.example .env                  # then edit if needed
 | `SCREENSHOT_DIR` | `./replay` | Replay screenshots + `log.jsonl` per run. |
 | `STATE_DIR` | `./replay` | Saved stage state for `--resume`. |
 | `ITINERARY_PATH` | `./itinerary.json` | Local booking ledger (duplicate check). |
-| `BOOKING_BASE_URL` | mock site | Optional real adapter — **dry-run only**. |
+| `BOOKING_BASE_URL` | mock site | Optional booking target. **Setting this forces dry run** — an untested adapter can never reach a real payment. |
 | `IRCTC_USERNAME` / `IRCTC_PASSWORD` | empty | Placeholders for a real adapter; never committed. |
 
 ## How to run
@@ -51,7 +51,12 @@ python -m train_booking --resume run_1730000000
 python -m unittest tests.test_train_booking -v
 ```
 
-Inside JARVIS the `train_booking` plugin exposes the same flow as a tool.
+Inside JARVIS the `train_booking` plugin exposes the same flow as a tool —
+but **only the command-line version supports the interactive steps**
+(station choice, passenger details, captcha handoff, fare approval). The
+plugin runs with blank answers, so it completes only fully-specified
+requests and always stops at the payment gate. Use
+`python -m train_booking` for real bookings.
 
 ## Safety
 
@@ -59,7 +64,9 @@ Inside JARVIS the `train_booking` plugin exposes the same flow as a tool.
 - Login and captcha **always hand off to a human** — captcha is never solved
   by automation; the run saves state and resumes on Enter.
 - Payment requires an explicit `yes`; `no` or an empty answer stops the run.
-- A real IRCTC adapter, if ever wired via `BOOKING_BASE_URL`, stays dry-run.
+- A custom `BOOKING_BASE_URL` forces dry run — untested adapters never pay.
+- Dry-run itinerary entries are ignored by the duplicate-booking check, so
+  practising a request never blocks a later real booking.
 
 ## Replay & resume
 
@@ -77,3 +84,7 @@ continues exactly where a run stopped.
   exhaustively tested against the real quota rules.
 - The mock's PNR is synthetic; real PNR formats may vary.
 - Network-drop retry covers the passenger-submit step only.
+- Dates are only understood after the word "on" — "Pune to Delhi 20 Dec 3A"
+  will ask for the date.
+- Run IDs are timestamp-based (one per second); two runs started in the same
+  second could collide.

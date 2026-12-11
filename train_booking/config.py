@@ -16,6 +16,10 @@ def _env_bool(name: str, default: bool) -> bool:
 
 
 def dry_run() -> bool:
+    # A custom BOOKING_BASE_URL points at an untested adapter — always dry run
+    # there so it can never reach a real payment.
+    if os.environ.get("BOOKING_BASE_URL", "").strip():
+        return True
     return _env_bool("DRY_RUN", True)
 
 
