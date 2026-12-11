@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock IRCTC - Train Ticket Booking</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
+  header { background: #1e293b; padding: 12px 24px; font-size: 20px; font-weight: 600; }
+  header span { color: #f59e0b; }
+  main { max-width: 980px; margin: 24px auto; padding: 0 16px; }
+  .card { background: #1e293b; border-radius: 8px; padding: 20px; margin-bottom: 16px; }
+  label { display: block; margin: 10px 0 4px; font-size: 13px; color: #94a3b8; }
+  input, select { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #334155;
+                  background: #0f172a; color: #e2e8f0; box-sizing: border-box; }
+  button { margin-top: 14px; padding: 10px 22px; border: 0; border-radius: 6px;
+           background: #f59e0b; color: #0f172a; font-weight: 700; cursor: pointer; }
+  button.ghost { background: #334155; color: #e2e8f0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid #334155; text-align: left; }
+  th { color: #94a3b8; font-weight: 600; }
+  tr.train { cursor: pointer; }
+  tr.train:hover { background: #273549; }
+  .avl { color: #4ade80; font-weight: 600; }
+  .rac { color: #facc15; font-weight: 600; }
+  .wl { color: #f87171; font-weight: 600; }
+  .na { color: #64748b; }
+  .captcha { font-family: monospace; font-size: 26px; letter-spacing: 4px;
+             background: #fef9c3; color: #0f172a; padding: 10px 16px;
+             border-radius: 6px; display: inline-block; margin: 10px 0; }
+  .banner { padding: 12px 16px; border-radius: 6px; margin-bottom: 14px; }
+  .banner.warn { background: #422006; color: #fbbf24; border: 1px solid #92400e; }
+  .banner.err { background: #450a0a; color: #fca5a5; border: 1px solid #991b1b; }
+  .fare-row { display: flex; justify-content: space-between; padding: 6px 0;
+              border-bottom: 1px dashed #334155; }
+  .fare-row.total { font-size: 18px; font-weight: 700; color: #4ade80; }
+  .pnr { font-size: 34px; font-weight: 800; letter-spacing: 6px; color: #f59e0b; }
+  .hidden { display: none; }
+  h2 { margin-top: 0; }
+  .hint { color: #64748b; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>Mock IRCTC <span>// TRAIN TICKET BOOKING (TEST SITE)</span></header>
+<main id="app">Loading…</main>
+
+<script>
+"use strict";
+const app = document.getElementById("app");
+const LS_CASE = "tb_case";
+const caseFlag = () => localStorage.getItem(LS_CASE) || "";
+
+// Deterministic fixture data
+const TRAINS = [
+  {num:"12951", name:"Mumbai Rajdhani", from:"CSMT", to:"NDLS", dep:"17:00", arr:"08:35", dur:"15h 35m", days:"M T W T F S S",
+   cls:{"1A":"AVL 12","2A":"AVL 34","3A":"AVL 58","CC":"AVL 22","SL":"AVL 145"}},
+  {num:"12903", name:"Jnaneshwari Exp", from:"CSMT", to:"NDLS", dep:"11:55", arr:"03:10", dur:"15h 15m", days:"M T W T F S S",
+   cls:{"1A":"NA","2A":"AVL 8","3A":"AVL 21","CC":"RAC 4","SL":"AVL 60"}},
+  {num:"11057", name:"Swaraj Express", from:"PUNE", to:"NDLS", dep:"19:10", arr:"11:25", dur:"16h 15m", days:"M T W T F S S",
+   cls:{"1A":"NA","2A":"AVL 5","3A":"AVL 17","CC":"AVL 9","SL":"AVL 88"}},
+  {num:"12147", name:"Pune Duronto", from:"PUNE", to:"NDLS", dep:"21:05", arr:"12:50", dur:"15h 45m", days:"M T W T F S S",
+   cls:{"1A":"AVL 3","2A":"AVL 19","3A":"AVL 44","CC":"AVL 15","SL":"AVL 120"}},
+  {num:"22686", name:"Taj Express", from:"PUNE", to:"NDLS", dep:"22:40", arr:"15:05", dur:"16h 25m", days:"M T W T F S S",
+   cls:{"1A":"NA","2A":"RAC 2","3A":"AVL 26","CC":"WL 7","SL":"AVL 95"}},
+  {num:"12627", name:"Karnataka Exp", from:"SBC", to:"NDLS", dep:"19:00", arr:"08:05", dur:"37h 05m", days:"M T W T F S S",
+   cls:{"1A":"NA","2A":"AVL 6","3A":"AVL 30","CC":"AVL 11","SL":"AVL 70"}},
+];
+
+const FARES = { // per class, per passenger INR
+  "1A": 3200, "2A": 2100, "3A": 1250, "CC": 950, "SL": 620, "2S": 310, "EC": 1450, "FC": 2700, "3E": 1100
+};
+const RES_CHARGE = 60, SUPERFAST = 45, GST = 0.05, CONV_FEE = 20;
+
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function params(){ return new URLSearchParams(location.hash.split("?")[1] || ""); }
+function q(k, d){ return params().get(k) ?? d; }
+
+function banner(html, cls){ return `<div class="banner ${cls}">${html}</div>`; }
+
+/* ---------------- SEARCH ---------------- */
+function viewSearch(){
+  const c = caseFlag();
+  app.innerHTML = `<div class="card">
+    <h2>Train Ticket Booking</h2>
+    <form id="sform" data-tb="search-form">
+      <label>From</label><input name="from" id="tb-from" value="${esc(q("from","PUNE"))}" required>
+      <label>To</label><input name="to" id="tb-to" value="${esc(q("to","NDLS"))}" required>
+      <label>Date (YYYY-MM-DD)</label><input name="date" id="tb-date" value="${esc(q("date","2026-12-20"))}" required>
+      <label>Class</label>
+      <select name="cls" id="tb-class">
+        ${["1A","2A","3A","CC","SL","2S","EC","FC","3E"].map(c=>`<option ${c===q("cls","3A")?"selected":""}>${c}</option>`).join("")}
+      </select>
+      <label>Quota</label>
+      <select name="quota" id="tb-quota">
+        <option value="GN" ${q("quota","GN")==="GN"?"selected":""}>General</option>
+        <option value="TQ" ${q("quota")==="TQ"?"selected":""}>Tatkal</option>
+        <option value="PT" ${q("quota")==="PT"?"selected":""}>Premium Tatkal</option>
+      </select>
+      <label>Passengers</label><input name="pax" id="tb-pax" type="number" min="1" max="6" value="${esc(q("pax","1"))}">
+      <label><input type="checkbox" name="tatkal" id="tb-tatkal" ${q("tatkal")==="1"?"checked":""} style="width:auto"> Tatkal booking</label>
+      ${c==="tatkal" ? banner("Tatkal window is not open yet for this date. AC classes open at 10:00, non-AC at 11:00, one day before travel.","warn") : ""}
+      <button type="submit" data-tb="search-btn">Search Trains</button>
+    </form>
+  </div>`;
+  document.getElementById("sform").addEventListener("submit", e => {
+    e.preventDefault();
+    const f = e.target;
+    location.hash = "#/results?from=" + encodeURIComponent(f.from.value)
+      + "&to=" + encodeURIComponent(f.to.value)
+      + "&date=" + encodeURIComponent(f.date.value)
+      + "&cls=" + encodeURIComponent(f.cls.value)
+      + "&quota=" + encodeURIComponent(f.quota.value)
+      + "&pax=" + encodeURIComponent(f.pax.value)
+      + (f.tatkal.checked ? "&tatkal=1" : "");
+  });
+}
+
+/* ---------------- RESULTS ---------------- */
+function clsCell(t, want){
+  const raw = t.cls[want];
+  if (!raw || raw === "NA") return `<td class="na" data-tb="cls-${want}">N/A</td>`;
+  const [kind] = raw.split(" ");
+  const cls = kind === "AVL" ? "avl" : kind === "RAC" ? "rac" : "wl";
+  let v = raw;
+  if (caseFlag() === "flip" && want === q("cls","3A")) {
+    // First listing looks available; the detail re-check flips to WL.
+    if (!window.__flipped) { window.__flipped = true; }
+  }
+  return `<td class="${cls}" data-tb="cls-${want}">${esc(v)}</td>`;
+}
+
+function viewResults(){
+  const c = caseFlag();
+  const want = q("cls","3A");
+  let rows = TRAINS.map(t => `
+    <tr class="train" data-tb="train-${t.num}" data-num="${t.num}">
+      <td><b>${t.num}</b><br><span class="hint">${esc(t.name)}</span></td>
+      <td>${t.dep}</td><td>${t.arr}</td><td>${t.dur}</td><td>${esc(t.days)}</td>
+      ${["1A","2A","3A","CC","SL","2S"].map(k=>clsCell(t,k)).join("")}
+      <td><button class="ghost" data-tb="book-${t.num}">Book</button></td>
+    </tr>`).join("");
+  app.innerHTML = `<div class="card">
+    <h2>Trains: ${esc(q("from"))} → ${esc(q("to"))} on ${esc(q("date"))}</h2>
+    ${q("quota","GN") !== "GN" && c === "tatkal" ? banner("Tatkal window is not open yet for this date. AC classes open at 10:00, non-AC at 11:00, one day before travel.","warn") : ""}
+    <div class="hint">From ${esc(q("from"))} to ${esc(q("to"))} · Class ${esc(want)} · Quota ${esc(q("quota","GN"))} · ${esc(q("pax","1"))} passenger(s)</div>
+    <table><thead><tr><th>Train</th><th>Dep</th><th>Arr</th><th>Duration</th><th>Runs</th>
+    <th>1A</th><th>2A</th><th>3A</th><th>CC</th><th>SL</th><th>2S</th><th></th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+  app.querySelectorAll("tr.train").forEach(tr =>
+    tr.addEventListener("click", () => {
+      const num = tr.dataset.num;
+      location.hash = "#/availability?" + location.hash.split("?")[1] + "&train=" + num;
+    }));
+}
+
+/* ---------------- AVAILABILITY (per-class detail + re-check) ---------------- */
+function viewAvailability(){
+  const num = q("train","11057");
+  const t = TRAINS.find(x => x.num === num) || TRAINS[0];
+  const want = q("cls","3A");
+  const c = caseFlag();
+  const isRecheck = q("recheck") === "1" || location.hash.startsWith("#/recheck");
+  const flipped = c === "flip" && isRecheck;
+  const statuses = {};
+  for (const k of Object.keys(t.cls)) {
+    let v = t.cls[k];
+    if (flipped && k === want) v = "WL 12";         // AVL -> WL between checks
+    if (c === "no_seats" && k === want) v = "WL 21";
+    statuses[k] = v;
+  }
+  app.innerHTML = `<div class="card" data-tb="availability-card">
+    <h2>Availability — ${t.num} ${esc(t.name)}</h2>
+    <div class="hint">${esc(q("from"))} → ${esc(q("to"))} · ${esc(q("date"))} · Class ${esc(want)}</div>
+    <table><thead><tr><th>Class</th><th>Status</th><th></th></tr></thead><tbody>
+    ${Object.entries(statuses).map(([k,v]) => {
+      const kind = v.startsWith("AVL") ? "avl" : v.startsWith("RAC") ? "rac" : "wl";
+      return `<tr data-tb="avail-${k}"><td>${k}</td><td class="${kind}">${esc(v)}</td>
+        <td>${k === want ? '<button data-tb="continue-btn" id="tb-continue">Continue</button>' : ""}</td></tr>`;
+    }).join("")}
+    </tbody></table>
+    <div class="hint" id="tb-recheck-note">${flipped ? "Status changed since search results — re-checked." : ""}</div>
+    </div>`;
+  const btn = document.getElementById("tb-continue");
+  if (btn) btn.addEventListener("click", () => {
+    location.hash = "#/login?" + location.hash.split("?")[1];
+  });
+}
+
+/* ---------------- LOGIN + CAPTCHA ---------------- */
+function viewLogin(){
+  const c = caseFlag();
+  app.innerHTML = `<div class="card" data-tb="login-card">
+    <h2>Login</h2>
+    <form id="lform" data-tb="login-form">
+      <label>Username</label><input name="user" id="tb-user" value="demo_user">
+      <label>Password</label><input name="pass" id="tb-pass" type="password" value="demo_pass">
+      <label>Captcha</label>
+      <div class="captcha" data-tb="captcha-text">${c === "timeout" ? "TIMEOUT" : "K7Q2"}</div>
+      <input name="captcha" id="tb-captcha" placeholder="Type the code above">
+      <button type="submit" data-tb="login-btn">Login</button>
+    </form>
+    <div class="hint">A human must complete login/captcha — automation never solves it.</div>
+  </div>`;
+  document.getElementById("lform").addEventListener("submit", e => {
+    e.preventDefault();
+    if (caseFlag() === "timeout" && !sessionStorage.getItem("tb_relogged")) {
+      sessionStorage.setItem("tb_timeout", "1");
+      location.hash = "#/session-timeout?" + (location.hash.split("?")[1] || "");
+      return;
+    }
+    location.hash = "#/passengers?" + location.hash.split("?")[1];
+  });
+}
+
+function viewTimeout(){
+  app.innerHTML = `<div class="card" data-tb="timeout-card">
+    <h2>Session Expired</h2>
+    <div class="banner err">Your session timed out. Please log in again.</div>
+    <button onclick="sessionStorage.setItem('tb_relogged','1'); location.hash='#/login?'+(location.hash.split('?')[1]||'')" data-tb="relogin-btn">Log in again</button>
+  </div>`;
+}
+
+/* ---------------- PASSENGERS ---------------- */
+function viewPassengers(){
+  const c = caseFlag();
+  const pax = Math.min(6, Math.max(1, parseInt(q("pax","1"),10) || 1));
+  let forms = "";
+  for (let i = 1; i <= pax; i++) {
+    forms += `<fieldset data-tb="pax-${i}" style="border:1px solid #334155;border-radius:6px;padding:12px;margin-bottom:12px">
+      <legend>Passenger ${i}</legend>
+      <label>Name</label><input name="name${i}" id="tb-pax${i}-name" value="Passenger ${i}" ${c==="layout"?"data-x":""}>
+      <label>Age</label><input name="age${i}" id="tb-pax${i}-age" type="number" value="30">
+      <label>Gender</label><select name="gender${i}" id="tb-pax${i}-gender">
+        <option value="T">Transgender</option><option value="M">Male</option><option value="F">Female</option>
+      </select>
+      <label>Berth preference</label><select name="berth${i}" id="tb-pax${i}-berth">
+        <option>LK</option><option>MB</option><option>UB</option><option>SL</option><option>SIDE</option>
+      </select>
+    </fieldset>`;
+  }
+  app.innerHTML = `<div class="card" data-tb="passengers-card">
+    <h2>Passenger Details</h2>
+    <form id="pform" data-tb="passenger-form">${forms}
+      <button type="submit" data-tb="pax-submit">Continue to Fare</button>
+    </form></div>`;
+  if (c === "layout") {
+    // Simulate a layout change: rename the submit button's data attribute.
+    const b = document.querySelector("[data-tb=pax-submit]");
+    if (b) b.removeAttribute("data-tb");
+    const nm = document.getElementById("tb-pax1-name");
+    if (nm) nm.id = "renamed-field";
+  }
+  document.getElementById("pform").addEventListener("submit", e => {
+    e.preventDefault();
+    if (caseFlag() === "network" && !sessionStorage.getItem("tb_net_retry")) {
+      sessionStorage.setItem("tb_net_retry", "1");
+      location.hash = "#/neterr";
+      return;
+    }
+    location.hash = "#/fare?" + location.hash.split("?")[1];
+  });
+}
+
+function viewNetErr(){
+  app.innerHTML = `<div class="card"><h2>Network Error</h2>
+    <div class="banner err">Connection lost while submitting passenger details.</div>
+    <button onclick="history.back()" data-tb="net-retry">Retry</button></div>`;
+}
+
+/* ---------------- FARE ---------------- */
+function viewFare(){
+  const cls = q("cls","3A"), pax = Math.min(6, Math.max(1, parseInt(q("pax","1"),10)||1));
+  const base = (FARES[cls] || 1000) * pax;
+  const res = RES_CHARGE * pax, sf = SUPERFAST * pax;
+  const subtotal = base + res + sf;
+  const gst = Math.round(subtotal * GST);
+  const total = subtotal + gst + CONV_FEE;
+  app.innerHTML = `<div class="card" data-tb="fare-card">
+    <h2>Fare Breakup</h2>
+    <div class="hint">Train ${esc(q("train",""))} · ${esc(q("from"))} → ${esc(q("to"))} · ${esc(q("date"))} · ${esc(cls)} · ${pax} pax</div>
+    <div style="margin-top:14px">
+      <div class="fare-row"><span>Base fare</span><span data-tb="fare-base">₹${base}</span></div>
+      <div class="fare-row"><span>Reservation charge</span><span data-tb="fare-res">₹${res}</span></div>
+      <div class="fare-row"><span>Superfast charge</span><span data-tb="fare-sf">₹${sf}</span></div>
+      <div class="fare-row"><span>GST (5%)</span><span data-tb="fare-gst">₹${gst}</span></div>
+      <div class="fare-row"><span>Convenience fee</span><span data-tb="fare-conv">₹${CONV_FEE}</span></div>
+      <div class="fare-row total"><span>Total</span><span data-tb="fare-total">₹${total}</span></div>
+    </div>
+    <button id="tb-pay" data-tb="pay-btn" style="background:#16a34a;color:#fff">Pay & Book</button>
+    <div class="hint">Dry-run mode never clicks this. A human must approve first.</div>
+  </div>`;
+  document.getElementById("tb-pay").addEventListener("click", () => {
+    const pnr = String(1000000000 + (Math.abs(hashStr(location.hash)) % 9000000000));
+    location.hash = "#/confirmation?pnr=" + pnr;
+  });
+}
+function hashStr(s){ let h=0; for (const c of s) h=(h*31 + c.charCodeAt(0))|0; return h; }
+
+/* ---------------- CONFIRMATION / PNR ---------------- */
+function viewConfirmation(){
+  const pnr = q("pnr","");
+  app.innerHTML = `<div class="card" data-tb="confirmation-card">
+    <h2>Booking Confirmed</h2>
+    <div class="pnr" data-tb="pnr">${esc(pnr)}</div>
+    <table style="max-width:520px">
+      <tr><td>Train</td><td data-tb="pnr-train">${esc(q("train",""))}</td></tr>
+      <tr><td>Date</td><td data-tb="pnr-date">${esc(q("date",""))}</td></tr>
+      <tr><td>From</td><td>${esc(q("from",""))}</td></tr>
+      <tr><td>To</td><td>${esc(q("to",""))}</td></tr>
+      <tr><td>Class</td><td>${esc(q("cls",""))}</td></tr>
+      <tr><td>Passengers</td><td>${esc(q("pax","1"))}</td></tr>
+    </table></div>`;
+}
+
+/* ---------------- ROUTER ---------------- */
+function route(){
+  const h = location.hash || "#/search";
+  if (h.startsWith("#/search")) return viewSearch();
+  if (h.startsWith("#/results")) return viewResults();
+  if (h.startsWith("#/availability") || h.startsWith("#/recheck")) {
+    if (h.startsWith("#/recheck")) { /* same view, recheck=1 flag drives flips */ }
+    return viewAvailability();
+  }
+  if (h.startsWith("#/login")) return viewLogin();
+  if (h.startsWith("#/session-timeout")) return viewTimeout();
+  if (h.startsWith("#/passengers")) return viewPassengers();
+  if (h.startsWith("#/neterr")) return viewNetErr();
+  if (h.startsWith("#/fare")) return viewFare();
+  if (h.startsWith("#/confirmation")) return viewConfirmation();
+  viewSearch();
+}
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>
