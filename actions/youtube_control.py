@@ -41,6 +41,23 @@ def parse_timestamp(text: str) -> int | None:
 def youtube_control(action: str, value: str = "", player=None) -> dict[str, Any]:
     """Control YouTube playback via keyboard shortcuts (browser) or QMediaPlayer."""
     act = (action or "").strip().lower()
+    if act == "seek":
+        secs = parse_timestamp(value)
+        if secs is None:
+            return {"ok": False, "evidence": "", "error": f"Could not parse timestamp: {value}"}
+        media = getattr(player, "_video_player", None) if player is not None else None
+        if media is None or not callable(getattr(media, "setPosition", None)):
+            return {"ok": False, "evidence": "", "seconds": secs,
+                    "error": "Exact seek needs a video currently playing in the JARVIS HUD player. Browser YouTube exact seeking is not available through keyboard shortcuts."}
+        try:
+            media.setPosition(secs * 1000)
+            sound = getattr(player, "_video_sound", None)
+            if sound is not None and callable(getattr(sound, "setPosition", None)):
+                sound.setPosition(secs * 1000)
+            return {"ok": True, "evidence": f"Set JARVIS video position to {secs}s", "seconds": secs, "error": None}
+        except Exception as exc:
+            return {"ok": False, "evidence": "", "seconds": secs, "error": f"Could not seek video: {exc}"}
+
     try:
         import pyautogui
     except Exception as exc:
@@ -63,9 +80,4 @@ def youtube_control(action: str, value: str = "", player=None) -> dict[str, Any]
     if act == "next":
         pyautogui.hotkey("shift", "n")
         return {"ok": True, "evidence": "Sent Shift+N (next video)", "error": None}
-    if act == "seek":
-        secs = parse_timestamp(value)
-        if secs is None:
-            return {"ok": False, "evidence": "", "error": f"Could not parse timestamp: {value}"}
-        return {"ok": True, "evidence": f"Parsed seek target {secs}s (use &t={secs}s or video.currentTime={secs})", "seconds": secs, "error": None}
     return {"ok": False, "evidence": "", "error": f"Unsupported YouTube action: {act}"}

@@ -96,16 +96,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return _open_whatsapp_chat(phone, message)
 
         # Default: action == "send"
-        # If Meta Cloud API is not configured, fall back seamlessly to wa.me click-to-chat
-        # (when a phone number is given) or opening WhatsApp on screen (for screen control).
+        # "send" means API sending only. Manual browser flow is the separate open_chat action.
         st = integrations.get_status("whatsapp")
         if st["state"] == integrations.STATE_NOT_CONFIGURED or not st["has_token"]:
-            if phone:
-                return _open_whatsapp_chat(phone, message)
-            app_res = _open_whatsapp_app()
-            return (
-                f"{app_res} Meta Cloud API is not configured, so use screen control "
-                "to search the contact and send the message on screen."
+            return outcome.failed(
+                "whatsapp_send_message",
+                "WhatsApp Cloud API is Not Configured. Configure Meta Business Cloud API credentials, "
+                "or use action='open_chat' to open a chat and send manually.",
+                phone=phone,
             )
 
         if not phone:
