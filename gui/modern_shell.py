@@ -759,6 +759,7 @@ class SettingsWorkspace(QWidget):
     _integ_updated = pyqtSignal(dict)
     _integ_toast = pyqtSignal(str, bool)
     _drive_folders_loaded = pyqtSignal(list, str)
+    _update_check_done = pyqtSignal(str)
 
     _CATEGORIES = [
         ("appearance", "palette", "Appearance", None),
@@ -768,6 +769,7 @@ class SettingsWorkspace(QWidget):
         ("memory", "database", "Memory & Context", None),
         ("remote", "radio", "Remote & System", None),
         ("assistant", "bot", "Assistant Preferences", None),
+        ("updates", "refresh", "Software Updates", None),
     ]
 
     def __init__(self, callbacks: dict[str, Callable[..., Any]], parent=None):
@@ -1028,6 +1030,7 @@ class SettingsWorkspace(QWidget):
         self._stack.addWidget(self._page_memory())
         self._stack.addWidget(self._page_remote())
         self._stack.addWidget(self._page_assistant())
+        self._stack.addWidget(self._page_updates())
 
     # ── 1. Appearance ───────────────────────────────────────────────────────
     def _page_appearance(self) -> QWidget:
@@ -2133,6 +2136,47 @@ class SettingsWorkspace(QWidget):
 
         save_btn.clicked.connect(_save_asst)
         lay.addWidget(save_btn)
+
+    # ── 8. Software Updates ─────────────────────────────────────────────────
+    def _page_updates(self) -> QWidget:
+        from core import updater
+
+        mgr = updater.UpdateManager()
+        page, lay, status = self._page_shell(
+            "Software Updates",
+            f"Current version: v{mgr.current_version()}  •  Channel: {mgr.state.get('channel', 'stable')}",
+        )
+
+        auto_chk = ModernToggle(bool(mgr.state.get("auto_check", True)))
+        auto_chk.toggled.connect(lambda v: (mgr.state.__setitem__("auto_check", v), mgr._save_state()))
+        self._row(lay, "Automatic update checks", "Check GitHub Releases in the background on startup.", auto_chk)
+
+        auto_inst = ModernToggle(bool(mgr.state.get("auto_install", True)))
+        auto_inst.toggled.connect(lambda v: (mgr.state.__setitem__("auto_install", v), mgr._save_state()))
+        self._row(lay, "Automatic installation", "Stage and apply verified updates automatically when safe.", auto_inst)
+
+        chk_btn = QPushButton("Check for Updates")
+        chk_btn.setStyleSheet(_btn_primary())
+        chk_btn.setFixedWidth(200)
+        self._update_check_done.connect(status.setText)
+
+        def _do_check() -> None:
+            status.setText("Checking GitHub Releases...")
+            def _bg() -> None:
+                try:
+                    res = updater.check_github_latest()
+                    if res["status"] == "update_available":
+                        self._update_check_done.emit(f"Update available: v{res['latest']} (installed: v{res['current']})")
+                    else:
+                        self._update_check_done.emit(f"You are on the latest version (v{res['current']}).")
+                except Exception as exc:
+                    self._update_check_done.emit(f"Update check failed: {exc}")
+            threading.Thread(target=_bg, daemon=True).start()
+
+        chk_btn.clicked.connect(_do_check)
+        lay.addWidget(chk_btn)
+        lay.addStretch(1)
+        return page
         lay.addWidget(status)
         lay.addStretch()
         return page
