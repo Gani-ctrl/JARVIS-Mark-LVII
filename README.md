@@ -88,6 +88,7 @@ stateDiagram-v2
 | **Voice & Wake Word** | Gemini Live, local Whisper STT, Piper TTS, push-to-talk & wake-word |
 | **Windows Screen Control** | Mouse, keyboard, clipboard, window management, and UI Automation |
 | **In-App YouTube** | Search and play YouTube videos directly inside the JARVIS HUD |
+| **Flight Booking Sandbox** | Compare one-way, return, and multi-city flights; review sample fare rules; confirm simulated booking handoffs on the HUD |
 | **Real Integrations** | Explicit OAuth2 connection + independent Enable/Disable for Gmail, Drive, Calendar & WhatsApp |
 
 ---
@@ -106,6 +107,29 @@ python -m venv .venv
 pip install -r requirements.txt
 python main.py
 ```
+
+### Flight Booking Sandbox
+
+The `flight_booking` action supports one-way, return, and multi-city searches,
+fare comparisons, optional seat-map review, passenger review, and an explicit
+HUD approval step. Start JARVIS with `python main.py`, then ask it to search for
+a flight or use the `flight_booking` action workflow described in
+[docs/FLIGHT_BOOKING.md](docs/FLIGHT_BOOKING.md).
+
+Dry-run mode is enabled by default and uses fictional fares and sample booking
+data. Approval only simulates the handoff: the app does not collect card
+details, charge a payment method, or issue a live ticket. Passenger and contact
+details are not written to the local itinerary or replay log.
+
+Run the focused tests with:
+
+```powershell
+python -m unittest tests/test_flight_booking.py -v
+```
+
+Live search is search-only and depends on the configured browser and Gemini
+provider. Live seat maps and fare grids are not integrated. See the flight
+booking guide for workflow examples, failure scenarios, and other limitations.
 
 ---
 
