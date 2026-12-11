@@ -2144,7 +2144,7 @@ class SettingsWorkspace(QWidget):
     def _page_updates(self) -> QWidget:
         from core import updater
 
-        mgr = updater.UpdateManager()
+        mgr = updater.UpdateManager("VERSION", "config/updater_state.json", b"")
         page, lay, status = self._page_shell(
             "Software Updates",
             f"Current version: v{mgr.current_version()}  •  Channel: {mgr.state.get('channel', 'stable')}",

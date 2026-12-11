@@ -370,7 +370,7 @@ def check_github_latest(
     """Check GitHub Releases API for a newer version than the installed VERSION."""
     import requests
 
-    mgr = UpdateManager(version_file=version_file)
+    mgr = UpdateManager(version_file, "config/updater_state.json", b"")
     resp = requests.get(
         f"https://api.github.com/repos/{repo}/releases/latest",
         headers={"Accept": "application/vnd.github+json"},
@@ -390,7 +390,7 @@ def check_github_latest(
 
 def start_background_auto_check(repo: str = "mohitraj8503/JARVIS-Mark-LVII") -> threading.Thread | None:
     """Start a non-blocking background update check on application startup."""
-    mgr = UpdateManager()
+    mgr = UpdateManager("VERSION", "config/updater_state.json", b"")
     if not mgr.state.get("auto_check", True):
         return None
 
