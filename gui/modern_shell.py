@@ -761,8 +761,8 @@ class SettingsWorkspace(QWidget):
     _drive_folders_loaded = pyqtSignal(list, str)
     _update_check_done = pyqtSignal(str)
     _or_models_loaded = pyqtSignal(list, str)
-    _or_key_verified = pyqtSignal(bool, str, str, bool)
-    _gemini_key_verified = pyqtSignal(bool, str, str)
+    _or_key_verified = pyqtSignal(bool, str, str, object)
+    _gemini_key_verified = pyqtSignal(bool, str, str, object)
 
     _CATEGORIES = [
         ("appearance", "palette", "Appearance", None),
@@ -1315,7 +1315,64 @@ class SettingsWorkspace(QWidget):
         else:
             status.setText(f"Loaded {len(models)} OpenRouter models.")
 
-    def _on_or_key_verified(self, ok: bool, detail: str, key_used: str, save_after: bool) -> None:
+    @staticmethod
+    def _engine_snapshot() -> tuple:
+        return (
+            config_manager.get_provider_mode(),
+            dict(config_manager.get_pipeline() or {}),
+            dict(config_manager.get_provider_config("openrouter") or {}),
+        )
+
+    def _commit_engine_settings(self, payload: dict) -> bool:
+        """Persist validated engine mode, pipeline, Ollama, and OpenRouter settings."""
+        before = self._engine_snapshot()
+        chosen = str(payload.get("chosen") or "gemini")
+        ollama_cfg = dict(payload.get("ollama_cfg") or {})
+        or_settings = dict(payload.get("or_settings") or {})
+
+        if ollama_cfg:
+            config_manager.save_provider_config("ollama", ollama_cfg)
+        if or_settings:
+            config_manager.save_provider_config("openrouter", or_settings)
+
+        if chosen == "openrouter":
+            pipe = dict(config_manager.get_pipeline() or {})
+            pipe["llm"] = "openrouter"
+            config_manager.save_providers(mode="pipeline", pipeline=pipe, creds={})
+        elif chosen == "ollama":
+            pipe = dict(config_manager.get_pipeline() or {})
+            pipe["llm"] = "ollama"
+            config_manager.save_providers(mode="pipeline", pipeline=pipe, creds={})
+        elif chosen.startswith("pipeline:"):
+            config_manager.save_provider_mode("pipeline")
+        else:
+            config_manager.save_provider_mode(chosen)
+
+        try:
+            from providers import registry
+            registry.reset()
+        except Exception:
+            pass
+
+        after = self._engine_snapshot()
+        return before != after
+
+    def _start_gemini_verification(self, new_gem_key: str, pending_commit: dict | None = None) -> None:
+        ui = getattr(self, "_engine_ui", None)
+        if not ui:
+            return
+        captured_key = str(new_gem_key or "").strip()
+        ui["or_verify_btn"].setEnabled(False)
+        ui["save_btn"].setEnabled(False)
+        ui["status"].setText("Verifying Gemini API key...")
+
+        def _gwork():
+            _lbl, gok, gdetail = config_manager.verify_gemini_api_key(captured_key)
+            self._gemini_key_verified.emit(bool(gok), str(gdetail), captured_key, pending_commit)
+
+        threading.Thread(target=_gwork, daemon=True).start()
+
+    def _on_or_key_verified(self, ok: bool, detail: str, key_used: str, pending_save: object) -> None:
         ui = getattr(self, "_engine_ui", None)
         if not ui:
             return
@@ -1323,41 +1380,57 @@ class SettingsWorkspace(QWidget):
         ui["save_btn"].setEnabled(True)
         status: QLabel = ui["status"]
         if not ok:
-            status.setText(f"OpenRouter key verification failed: {detail}")
+            if isinstance(pending_save, dict):
+                status.setText(f"OpenRouter key verification failed: {detail} — engine settings were not overwritten.")
+            else:
+                status.setText(f"OpenRouter key verification failed: {detail}")
             return
-        if save_after and key_used:
-            config_manager.save_openrouter_key(key_used)
-            ui["or_key_in"].clear()
-            ui["or_key_in"].setPlaceholderText(
-                f"Configured ({config_manager.mask_api_key(key_used)}) — paste new key to replace"
-            )
-            try:
-                from providers import registry
-                registry.reset()
-            except Exception:
-                pass
+
+        if isinstance(pending_save, dict):
+            if key_used:
+                config_manager.save_openrouter_key(key_used)
+                ui["or_key_in"].clear()
+                ui["or_key_in"].setPlaceholderText(
+                    f"Configured ({config_manager.mask_api_key(key_used)}) — paste new key to replace"
+                )
+            new_gem_key = str(pending_save.get("new_gem_key") or "").strip()
+            if new_gem_key:
+                self._start_gemini_verification(new_gem_key, pending_commit=pending_save)
+                return
+
+            changed = self._commit_engine_settings(pending_save)
             status.setText("OpenRouter API key verified, stored encrypted, and settings applied.")
-            if self._cb.get("on_engine_changed"):
+            if changed and self._cb.get("on_engine_changed"):
                 self._cb["on_engine_changed"]()
             self._refresh_openrouter_models(explicit=False)
         else:
             status.setText(f"OpenRouter API key valid ({detail}). Click Save Engine Settings to apply.")
 
-    def _on_gemini_key_verified(self, ok: bool, detail: str, new_key: str) -> None:
+    def _on_gemini_key_verified(self, ok: bool, detail: str, new_key: str, pending_commit: object = None) -> None:
         ui = getattr(self, "_engine_ui", None)
         if not ui:
             return
+        ui["or_verify_btn"].setEnabled(True)
         ui["save_btn"].setEnabled(True)
         status: QLabel = ui["status"]
         if not ok:
-            status.setText(f"Gemini key verification failed: {detail}")
+            if isinstance(pending_commit, dict):
+                status.setText(f"Gemini key verification failed: {detail} — engine settings were not overwritten.")
+            else:
+                status.setText(f"Gemini key verification failed: {detail}")
             return
         config_manager.save_api_keys(new_key)
         ui["gem_key_in"].clear()
         ui["gem_key_in"].setPlaceholderText("Configured (DPAPI encrypted) — paste new key to replace")
         if self._cb.get("on_gemini_configured"):
             self._cb["on_gemini_configured"]()
-        status.setText("Gemini API key verified & saved securely.")
+        if isinstance(pending_commit, dict):
+            changed = self._commit_engine_settings(pending_commit)
+            status.setText("Gemini API key verified, stored securely, and engine settings applied.")
+            if changed and self._cb.get("on_engine_changed"):
+                self._cb["on_engine_changed"]()
+        else:
+            status.setText("Gemini API key verified & saved securely.")
 
     def _page_engine(self) -> QWidget:
         page, lay, status = self._page_shell(
@@ -1373,7 +1446,6 @@ class SettingsWorkspace(QWidget):
         mode_cb.addItem("Gemini Live (Google Cloud)", "gemini")
         mode_cb.addItem("OpenRouter (Multi-Model Cloud)", "openrouter")
         mode_cb.addItem("Local / Ollama Pipeline", "ollama")
-        mode_cb.addItem("Custom (Legacy Local / Compat)", "custom")
         if cur_mode == "pipeline" and cur_llm == "openrouter":
             mode_val = "openrouter"
         elif cur_mode == "pipeline" and cur_llm == "ollama":
@@ -1381,8 +1453,6 @@ class SettingsWorkspace(QWidget):
         elif cur_mode == "pipeline" and cur_llm:
             mode_val = f"pipeline:{cur_llm}"
             mode_cb.addItem(f"Pipeline ({cur_llm})", mode_val)
-        elif cur_mode == "custom":
-            mode_val = "custom"
         else:
             mode_val = "gemini"
         midx = mode_cb.findData(mode_val)
@@ -1610,8 +1680,10 @@ class SettingsWorkspace(QWidget):
             "or_fetching": False,
         }
 
-        def _verify_or_key_clicked(*, save_after: bool = False):
-            candidate = or_key_in.text().strip() or (config_manager.get_openrouter_key() or "")
+        def _verify_or_key_clicked(*, pending_save: dict | None = None):
+            # Capture plain strings on the Qt main thread; worker must never touch widgets.
+            typed_key = or_key_in.text().strip()
+            candidate = typed_key or (config_manager.get_openrouter_key() or "")
             if not candidate:
                 status.setText("Enter an OpenRouter API key first.")
                 return
@@ -1621,11 +1693,11 @@ class SettingsWorkspace(QWidget):
 
             def _work():
                 _lbl, ok, detail = config_manager.verify_openrouter_api_key(candidate)
-                self._or_key_verified.emit(bool(ok), str(detail), or_key_in.text().strip(), save_after)
+                self._or_key_verified.emit(bool(ok), str(detail), typed_key, pending_save)
 
             threading.Thread(target=_work, daemon=True).start()
 
-        or_verify_btn.clicked.connect(lambda: _verify_or_key_clicked(save_after=False))
+        or_verify_btn.clicked.connect(lambda: _verify_or_key_clicked(pending_save=None))
         or_refresh_btn.clicked.connect(lambda: self._refresh_openrouter_models(explicit=True))
 
         def _on_mode_changed():
@@ -1638,79 +1710,40 @@ class SettingsWorkspace(QWidget):
             chosen = str(mode_cb.currentData() or "gemini")
             new_gem_key = key_in.text().strip()
             new_or_key = or_key_in.text().strip()
+            ollama_cfg = {"base_url": url_in.text().strip(), "model": model_in.text().strip()}
+            or_settings = {
+                "model": self._engine_combo_value(or_model_cb),
+                "fallback_model": self._engine_combo_value(or_fb_model_cb),
+                "fallback_provider": str(or_fb_prov_cb.currentData() or "none"),
+            }
 
-            before = (
-                config_manager.get_provider_mode(),
-                dict(config_manager.get_pipeline() or {}),
-                dict(config_manager.get_provider_config("openrouter") or {}),
-            )
+            if chosen == "openrouter" and not new_or_key and not config_manager.is_openrouter_configured():
+                # Keep existing active engine and credentials untouched when required OpenRouter key is absent.
+                config_manager.save_provider_config("ollama", ollama_cfg)
+                if new_gem_key:
+                    self._start_gemini_verification(new_gem_key, pending_commit=None)
+                    return
+                status.setText("OpenRouter cannot be activated without a verified OpenRouter API key.")
+                return
 
-            config_manager.save_provider_config(
-                "ollama",
-                {"base_url": url_in.text().strip(), "model": model_in.text().strip()},
-            )
-            config_manager.save_provider_config(
-                "openrouter",
-                {
-                    "model": self._engine_combo_value(or_model_cb),
-                    "fallback_model": self._engine_combo_value(or_fb_model_cb),
-                    "fallback_provider": str(or_fb_prov_cb.currentData() or "none"),
-                },
-            )
-
-            if chosen == "openrouter":
-                pipe = dict(config_manager.get_pipeline() or {})
-                pipe["llm"] = "openrouter"
-                config_manager.save_providers(
-                    mode="pipeline",
-                    pipeline=pipe,
-                    creds={},
-                )
-            elif chosen == "ollama":
-                pipe = dict(config_manager.get_pipeline() or {})
-                pipe["llm"] = "ollama"
-                config_manager.save_providers(
-                    mode="pipeline",
-                    pipeline=pipe,
-                    creds={},
-                )
-            elif chosen.startswith("pipeline:"):
-                config_manager.save_provider_mode("pipeline")
-            else:
-                config_manager.save_provider_mode(chosen)
-
-            try:
-                from providers import registry
-                registry.reset()
-            except Exception:
-                pass
+            payload = {
+                "chosen": chosen,
+                "ollama_cfg": ollama_cfg,
+                "or_settings": or_settings,
+                "new_gem_key": new_gem_key,
+            }
 
             if new_or_key:
-                _verify_or_key_clicked(save_after=True)
+                _verify_or_key_clicked(pending_save=payload)
                 return
 
             if new_gem_key:
-                save_btn.setEnabled(False)
-                status.setText("Verifying Gemini API key...")
-
-                def _gwork():
-                    _lbl, gok, gdetail = config_manager.verify_gemini_api_key(new_gem_key)
-                    self._gemini_key_verified.emit(bool(gok), str(gdetail), new_gem_key)
-
-                threading.Thread(target=_gwork, daemon=True).start()
+                self._start_gemini_verification(new_gem_key, pending_commit=payload)
                 return
 
-            after = (
-                config_manager.get_provider_mode(),
-                dict(config_manager.get_pipeline() or {}),
-                dict(config_manager.get_provider_config("openrouter") or {}),
-            )
-            if chosen == "openrouter" and not config_manager.is_openrouter_configured():
-                status.setText("OpenRouter selected — enter and verify your OpenRouter API key.")
-                return
-
+            changed = self._commit_engine_settings(payload)
             status.setText("AI engine configuration saved.")
-            if before != after and self._cb.get("on_engine_changed"):
+            if changed and self._cb.get("on_engine_changed"):
                 self._cb["on_engine_changed"]()
 
         save_btn.clicked.connect(_save_engine)

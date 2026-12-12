@@ -651,6 +651,11 @@ class PipelineEngine:
             partial = "".join(streamed_parts).strip() if streamed_any else ("".join(said) + pending).strip()
             if partial:
                 self._history.append({"role": "assistant", "content": partial})
+            if not self._closed:
+                try:
+                    self._queue.put_nowait(Msg.turn_end())
+                except Exception:
+                    pass
             raise
         except Exception as e:
             # A failed generation must still end the turn. Without this the UI

@@ -3081,10 +3081,8 @@ class ProvidersOverlay(_HudOverlay):
         keep = self._combo_value(box)
         box.blockSignals(True)
         box.clear()
-        known_ids = set()
         for value, label in items:
             sv = str(value)
-            known_ids.add(sv)
             box.addItem(str(label), sv)
         unavailable_saved = False
         if keep:
@@ -3758,7 +3756,7 @@ class ProvidersOverlay(_HudOverlay):
             except Exception as e:
                 from memory.config_manager import scrub_secret
                 ok = False
-                msg = scrub_secret(f"{type(e).__name__}: {str(e)[:150]}")
+                msg = scrub_secret(f"{type(e).__name__}: {str(e)[:150]}", str(values.get("api_key") or ""))
             finally:
                 self._testing.discard(pid)
             self._test_ready.emit(pid, bool(ok), str(msg), seen)
@@ -7567,7 +7565,8 @@ class MainWindow(QMainWindow):
             self._ready = False
             self._apply_state("LIMITED MODE")
             self._log.append_log(
-                "SYS: Limited Mode active — AI features unavailable until Gemini is configured in Settings → AI Engine & Models."
+                "SYS: Limited Mode active — AI features unavailable until an AI engine "
+                "(Gemini or OpenRouter) is configured in Settings → AI Engine & Models."
             )
         QTimer.singleShot(400, self._maybe_start_onboarding_chat)
 

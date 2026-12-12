@@ -10,8 +10,10 @@ importing or discovering this module costs nothing until OpenRouter is used.
 """
 from __future__ import annotations
 
+import base64
 from importlib.util import find_spec
 import json
+import re
 import time
 from typing import Any, AsyncIterator, Callable, Optional
 
@@ -30,6 +32,11 @@ OPENROUTER_TITLE = "JARVIS Mark LVII"
 
 _NON_RETRYABLE_STATUS = frozenset({400, 401, 402, 403, 422})
 _RETRYABLE_STATUS = frozenset({404, 408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 529})
+_LEADING_STATUS_RE = re.compile(r"^(\d{3})(?:\s+|$)")
+_HTTP_STATUS_PREFIX_RE = re.compile(
+    r"(?<![\w:.-])(?:HTTP(?:/[12](?:\.\d)?)?\s+|status(?:\s+code|_code)?[:=\s]+|error\s+code[:=\s]+)(\d{3})(?!\d)",
+    re.IGNORECASE,
+)
 
 # In-memory model catalog cache per base URL: base -> (monotonic_ts, [model_dict, ...])
 _MODEL_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
@@ -159,6 +166,32 @@ def classify_http_error(
     )
 
 
+def _extract_http_status(exc: Exception, msg: str) -> int | None:
+    """Extract an HTTP status code only from structured fields or explicit status tokens."""
+    resp = getattr(exc, "response", None)
+    if resp is not None:
+        val = getattr(resp, "status_code", None)
+        if isinstance(val, int) and 100 <= val < 600:
+            return val
+    for attr in ("status_code", "status", "code"):
+        val = getattr(exc, attr, None)
+        if isinstance(val, int) and 400 <= val < 600:
+            return val
+
+    lead = _LEADING_STATUS_RE.match(msg)
+    if lead:
+        code = int(lead.group(1))
+        if 400 <= code < 600:
+            return code
+
+    pref = _HTTP_STATUS_PREFIX_RE.search(msg)
+    if pref:
+        code = int(pref.group(1))
+        if 400 <= code < 600:
+            return code
+    return None
+
+
 def classify_exception(exc: Exception, model: str = "", secret: str = "") -> OpenRouterError:
     """Normalise transport / timeout / parsing exceptions into OpenRouterError."""
     if isinstance(exc, OpenRouterError):
@@ -167,6 +200,17 @@ def classify_exception(exc: Exception, model: str = "", secret: str = "") -> Ope
     msg = scrub_secret(" ".join(str(exc).split()), secret) or type(exc).__name__
     low = msg.lower()
     name = type(exc).__name__.lower()
+
+    status = _extract_http_status(exc, msg)
+    if status is not None and (status in _NON_RETRYABLE_STATUS or status in _RETRYABLE_STATUS or status >= 500):
+        resp = getattr(exc, "response", None)
+        body = ""
+        if resp is not None:
+            try:
+                body = getattr(resp, "text", "") or ""
+            except Exception:
+                body = ""
+        return classify_http_error(status, body or msg, model=model, secret=secret)
 
     if "timeout" in name or "timed out" in low or "deadline" in low:
         return OpenRouterError(
@@ -180,11 +224,6 @@ def classify_exception(exc: Exception, model: str = "", secret: str = "") -> Ope
             f"OpenRouter network error for '{model or 'model'}': {msg}",
             code="network", retryable=True, model=model,
         )
-
-    # Generic RuntimeError carrying HTTP status codes from OpenAICompatLLM / providers
-    for st in (401, 403, 402, 400, 422, 404, 408, 429, 500, 502, 503, 504):
-        if str(st) in msg:
-            return classify_http_error(st, msg, model=model, secret=secret)
 
     return OpenRouterError(
         f"OpenRouter error for '{model or 'model'}': {msg}",
@@ -342,6 +381,7 @@ class OpenRouterLLM:
         self.last_model_used: str = ""
         self.last_provider_used: str = ""
         self.fallback_history: list[dict[str, str]] = []
+        self.last_vision_conclusive: Optional[bool] = None
 
         max_tools = _int_or(cfg.get("max_tools"), None)
         max_chars = _int_or(cfg.get("max_tool_chars"), None)
@@ -397,6 +437,27 @@ class OpenRouterLLM:
             body["temperature"] = temperature
         return body
 
+    @staticmethod
+    def _resolve_ollama_cfg() -> dict[str, Any]:
+        """Resolve local Ollama URL & model across both SettingsWorkspace ('ollama') and ProvidersOverlay ('openai_compat')."""
+        compat = dict(get_provider_config("openai_compat") or {})
+        ollama = dict(get_provider_config("ollama") or {})
+        merged: dict[str, Any] = {}
+        compat_url = str(compat.get("base_url") or "")
+        is_compat_ollama = compat.get("catalog") == "ollama" or (
+            compat
+            and not compat.get("api_key")
+            and compat.get("catalog") in ("", None)
+            and (not compat_url or "11434" in compat_url or "localhost" in compat_url or "127.0.0.1" in compat_url)
+        )
+        if is_compat_ollama:
+            merged.update(compat)
+        for k, v in ollama.items():
+            if v not in ("", None):
+                merged[k] = v
+        merged["base_url"] = str(merged.get("base_url") or "http://127.0.0.1:11434/v1").strip()
+        return merged
+
     def _fallback_targets(self) -> list[tuple[str, str]]:
         """Ordered, finite, deduplicated list of (provider_kind, model_name) targets."""
         targets: list[tuple[str, str]] = []
@@ -412,7 +473,7 @@ class OpenRouterLLM:
         if self.fallback_model:
             _add("openrouter", self.fallback_model)
         if self.fallback_provider == "ollama":
-            oc_cfg = get_provider_config("openai_compat")
+            oc_cfg = self._resolve_ollama_cfg()
             fb_m = self.fallback_provider_model or str(oc_cfg.get("model") or "qwen3:8b").strip()
             _add("ollama", fb_m)
         elif self.fallback_provider == "gemini":
@@ -519,8 +580,7 @@ class OpenRouterLLM:
         temperature: float | None,
     ) -> tuple[str, list[FunctionCall]]:
         if kind == "ollama":
-            oc_cfg = dict(get_provider_config("openai_compat") or {})
-            oc_cfg["base_url"] = oc_cfg.get("base_url") or "http://127.0.0.1:11434/v1"
+            oc_cfg = self._resolve_ollama_cfg()
             oc_cfg["model"] = model_name
             llm = OpenAICompatLLM(oc_cfg)
             return llm.complete(messages, tools=tools, timeout=timeout, temperature=temperature)
@@ -758,15 +818,31 @@ class OpenRouterLLM:
                         if finish_reason:
                             saw_finish = True
 
+                if not saw_done and not saw_finish:
+                    if emitted_any:
+                        raise OpenRouterError(
+                            f"OpenRouter stream ended unexpectedly before completion for '{model}'.",
+                            code="stream_interrupted",
+                            retryable=False,
+                            model=model,
+                            partial=True,
+                        )
+                    calls = buf.drain()
+                    if calls:
+                        raise OpenRouterError(
+                            f"OpenRouter stream ended unexpectedly before tool call completion for '{model}'.",
+                            code="stream_interrupted",
+                            retryable=True,
+                            model=model,
+                            partial=False,
+                        )
+                    # Empty stream (clean close with zero chunks) returns safely without raising
+                    return
+
                 calls = buf.drain()
                 if calls:
                     emitted_any = True
                     yield {"tool_calls": calls}
-
-                # An unexpected EOF without [DONE] or finish_reason after partial output
-                if not saw_done and not saw_finish and not emitted_any:
-                    # Empty stream (clean close with zero chunks) returns safely without raising
-                    return
 
         except OpenRouterError:
             raise
@@ -793,8 +869,7 @@ class OpenRouterLLM:
         temperature: float | None,
     ) -> AsyncIterator[dict]:
         if kind == "ollama":
-            oc_cfg = dict(get_provider_config("openai_compat") or {})
-            oc_cfg["base_url"] = oc_cfg.get("base_url") or "http://127.0.0.1:11434/v1"
+            oc_cfg = self._resolve_ollama_cfg()
             oc_cfg["model"] = model_name
             llm = OpenAICompatLLM(oc_cfg)
             async for ev in llm.chat(messages, tools=tools, stream=stream, temperature=temperature):
@@ -809,13 +884,10 @@ class OpenRouterLLM:
                     status_code=401, code="auth", retryable=False,
                     model=model_name, provider_name="gemini",
                 )
-            text, calls = await _gemini_complete_async(
-                g_key, model_name, messages, tools, self.timeout, temperature,
-            )
-            if text:
-                yield {"text": text}
-            if calls:
-                yield {"tool_calls": calls}
+            async for ev in _gemini_stream_async(
+                g_key, model_name, messages, tools, self.timeout, temperature, stream=stream,
+            ):
+                yield ev
             return
 
         raise OpenRouterError(
@@ -921,7 +993,8 @@ class OpenRouterLLM:
 
     _PIXEL = OpenAICompatLLM._PIXEL
 
-    def can_see(self, timeout: float = 25.0) -> bool:
+    def _probe_vision(self, timeout: float = 25.0) -> tuple[bool, bool]:
+        """Probe image support, distinguishing unsupported vs inconclusive failures."""
         try:
             self._complete_openrouter_once(
                 self.model,
@@ -936,19 +1009,54 @@ class OpenRouterLLM:
                 timeout,
                 None,
             )
-            return True
-        except Exception:
-            return False
+            return True, True
+        except Exception as exc:
+            err = exc if isinstance(exc, OpenRouterError) else classify_exception(
+                exc, model=self.model, secret=self.key,
+            )
+            low = str(err).lower()
+            is_unsupported = err.status_code in (400, 422) or (
+                err.status_code == 404
+                and any(tok in low for tok in ("image", "vision", "multimodal", "modality", "media"))
+            )
+            if is_unsupported:
+                return False, True
+            return False, False
 
-    def ensure_vision_known(self, save=None) -> bool:
+    def can_see(self, timeout: float = 25.0) -> bool:
+        return self._probe_vision(timeout=timeout)[0]
+
+    def ensure_vision_known(self, save=None, *, probe_if_missing: bool = False) -> bool:
         if self._vision_known == self.model:
+            self.last_vision_conclusive = True
             return bool(self.caps.get("vision"))
 
         info = cached_model_info(self.model, self.base)
+        if info is None and self.model and not probe_if_missing:
+            # Cold startup: use lightweight metadata discovery instead of a billable image completion probe.
+            try:
+                discover_models(
+                    api_key=self.key,
+                    base_url=self.base,
+                    timeout=5.0,
+                    user_filtered=bool(self.key),
+                    use_cache=True,
+                )
+                info = cached_model_info(self.model, self.base)
+            except Exception:
+                self.last_vision_conclusive = False
+                return False
+
         if info is not None:
-            seen = bool(info.get("supports_vision"))
+            seen, conclusive = bool(info.get("supports_vision")), True
+        elif probe_if_missing and self.key and self.model:
+            seen, conclusive = self._probe_vision()
         else:
-            seen = self.can_see()
+            seen, conclusive = False, False
+
+        self.last_vision_conclusive = conclusive
+        if not conclusive:
+            return False
 
         self.caps["vision"] = seen
         self._vision_known = self.model
@@ -988,12 +1096,162 @@ class OpenRouterLLM:
         note = ""
         if check_vision:
             self._vision_known = ""
-            seen = self.ensure_vision_known()
-            note = "  |  can see images" if seen else "  |  text only"
+            seen = self.ensure_vision_known(probe_if_missing=True)
+            if self.last_vision_conclusive is False:
+                note = "  |  vision unknown"
+            else:
+                note = "  |  can see images" if seen else "  |  text only"
         return True, f"Answered in {took:.2f}s{note}"
 
 
 # ── Gemini direct fallback adapter (never imports core/gemini ladder) ─────────
+
+def _gemini_parts_for_message(content: Any, gtypes: Any) -> list[Any]:
+    if isinstance(content, str):
+        return [gtypes.Part.from_text(text=content)] if content else []
+    if not isinstance(content, list):
+        txt = str(content or "")
+        return [gtypes.Part.from_text(text=txt)] if txt else []
+    parts: list[Any] = []
+    for item in content:
+        if not isinstance(item, dict):
+            continue
+        itype = item.get("type")
+        if itype == "text":
+            txt = str(item.get("text") or "")
+            if txt:
+                parts.append(gtypes.Part.from_text(text=txt))
+        elif itype == "image_url":
+            url = str((item.get("image_url") or {}).get("url") or "")
+            if url.startswith("data:") and ";base64," in url:
+                header, b64_data = url.split(";base64,", 1)
+                mime = header[5:] or "image/png"
+                try:
+                    parts.append(gtypes.Part.from_bytes(data=base64.b64decode(b64_data), mime_type=mime))
+                except Exception:
+                    pass
+    return parts
+
+
+def _gemini_tools_from_openai(tools: list[dict] | None, gtypes: Any) -> list[Any] | None:
+    if not tools:
+        return None
+    decls: list[Any] = []
+    for item in tools:
+        if not isinstance(item, dict):
+            continue
+        fn = item.get("function") if item.get("type") == "function" else item
+        if not isinstance(fn, dict):
+            continue
+        name = str(fn.get("name") or "").strip()
+        if not name:
+            continue
+        kw: dict[str, Any] = {
+            "name": name,
+            "description": str(fn.get("description") or ""),
+        }
+        params = fn.get("parameters")
+        if isinstance(params, dict) and params:
+            kw["parameters_json_schema"] = params
+        decls.append(gtypes.FunctionDeclaration(**kw))
+    return [gtypes.Tool(function_declarations=decls)] if decls else None
+
+
+def _gemini_build_request(
+    messages: list[dict],
+    tools: list[dict] | None,
+    temperature: float | None,
+    gtypes: Any,
+) -> tuple[list[Any], Any]:
+    sys_parts: list[str] = []
+    contents: list[Any] = []
+    tool_names_by_id: dict[str, str] = {}
+
+    for m in messages:
+        role = str(m.get("role") or "user").strip().lower()
+        if role == "system":
+            txt = str(m.get("content") or "").strip()
+            if txt:
+                sys_parts.append(txt)
+            continue
+
+        if role == "assistant":
+            parts = _gemini_parts_for_message(m.get("content"), gtypes)
+            for tc in (m.get("tool_calls") or []):
+                if not isinstance(tc, dict):
+                    continue
+                fn = tc.get("function") or {}
+                fname = str(fn.get("name") or "").strip()
+                if not fname:
+                    continue
+                tc_id = str(tc.get("id") or "")
+                if tc_id:
+                    tool_names_by_id[tc_id] = fname
+                raw_args = fn.get("arguments") or "{}"
+                try:
+                    parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                except Exception:
+                    parsed_args = {}
+                parts.append(gtypes.Part.from_function_call(name=fname, args=parsed_args or {}))
+            if parts:
+                contents.append(gtypes.Content(role="model", parts=parts))
+            continue
+
+        if role == "tool":
+            tc_id = str(m.get("tool_call_id") or "")
+            tname = str(m.get("name") or tool_names_by_id.get(tc_id) or tc_id or "tool")
+            raw_content = m.get("content")
+            if isinstance(raw_content, dict):
+                resp_obj = raw_content
+            else:
+                try:
+                    loaded = json.loads(str(raw_content or ""))
+                    resp_obj = loaded if isinstance(loaded, dict) else {"result": loaded}
+                except Exception:
+                    resp_obj = {"result": str(raw_content or "")}
+            part = gtypes.Part.from_function_response(name=tname, response=resp_obj)
+            contents.append(gtypes.Content(role="user", parts=[part]))
+            continue
+
+        parts = _gemini_parts_for_message(m.get("content"), gtypes)
+        if parts:
+            contents.append(gtypes.Content(role="user", parts=parts))
+
+    if not contents:
+        contents = [gtypes.Content(role="user", parts=[gtypes.Part.from_text(text="Hello")])]
+
+    cfg_kw: dict[str, Any] = {}
+    if sys_parts:
+        cfg_kw["system_instruction"] = "\n\n".join(sys_parts)
+    if temperature is not None:
+        cfg_kw["temperature"] = float(temperature)
+    g_tools = _gemini_tools_from_openai(tools, gtypes)
+    if g_tools:
+        cfg_kw["tools"] = g_tools
+    cfg = gtypes.GenerateContentConfig(**cfg_kw) if cfg_kw else None
+    return contents, cfg
+
+
+def _extract_gemini_tool_calls(resp: Any, start_idx: int = 0) -> list[FunctionCall]:
+    calls: list[FunctionCall] = []
+    fcs = list(getattr(resp, "function_calls", None) or [])
+    if not fcs:
+        for cand in (getattr(resp, "candidates", None) or []):
+            content = getattr(cand, "content", None)
+            for part in (getattr(content, "parts", None) or []):
+                fc = getattr(part, "function_call", None)
+                if fc is not None:
+                    fcs.append(fc)
+    for idx, fc in enumerate(fcs):
+        name = str(getattr(fc, "name", "") or "").strip()
+        if not name:
+            continue
+        raw_args = getattr(fc, "args", None) or {}
+        args = dict(raw_args) if isinstance(raw_args, dict) else {}
+        cid = str(getattr(fc, "id", "") or f"gem_call_{start_idx + idx}")
+        calls.append(FunctionCall(id=cid, name=name, args=args))
+    return calls
+
 
 def _gemini_complete(
     api_key: str,
@@ -1006,49 +1264,91 @@ def _gemini_complete(
     from google import genai
     from google.genai import types as gtypes
 
-    cl = genai.Client(
-        api_key=api_key,
-        http_options=gtypes.HttpOptions(timeout=max(10_000, int(timeout * 1000))),
-    )
-    sys_parts = [str(m.get("content") or "") for m in messages if m.get("role") == "system"]
-    contents: list[str] = []
-    for m in messages:
-        role = m.get("role")
-        if role == "system":
-            continue
-        content = m.get("content")
-        if isinstance(content, list):
-            txt = " ".join(str(p.get("text") or "") for p in content if isinstance(p, dict) and p.get("type") == "text")
-        else:
-            txt = str(content or "")
-        if txt:
-            contents.append(f"{role}: {txt}")
-
-    cfg_kw: dict[str, Any] = {}
-    if sys_parts:
-        cfg_kw["system_instruction"] = "\n\n".join(sys_parts)
-    if temperature is not None:
-        cfg_kw["temperature"] = float(temperature)
-    resp = cl.models.generate_content(
-        model=model_name or "gemini-2.5-flash",
-        contents="\n".join(contents) or "Hello",
-        config=gtypes.GenerateContentConfig(**cfg_kw) if cfg_kw else None,
-    )
-    return (getattr(resp, "text", None) or "").strip(), []
+    try:
+        cl = genai.Client(
+            api_key=api_key,
+            http_options=gtypes.HttpOptions(timeout=max(10_000, int(timeout * 1000))),
+        )
+        contents, cfg = _gemini_build_request(messages, tools, temperature, gtypes)
+        resp = cl.models.generate_content(
+            model=model_name or "gemini-2.5-flash",
+            contents=contents,
+            config=cfg,
+        )
+        return (getattr(resp, "text", None) or "").strip(), _extract_gemini_tool_calls(resp)
+    except Exception as exc:
+        err = classify_exception(exc, model=model_name, secret=api_key)
+        err.provider_name = "gemini"
+        raise err from None
 
 
-async def _gemini_complete_async(
+async def _gemini_stream_async(
     api_key: str,
     model_name: str,
     messages: list[dict],
     tools: list[dict] | None,
     timeout: float,
     temperature: float | None,
-) -> tuple[str, list[FunctionCall]]:
+    *,
+    stream: bool = True,
+) -> AsyncIterator[dict]:
     import asyncio
-    return await asyncio.to_thread(
-        _gemini_complete, api_key, model_name, messages, tools, timeout, temperature,
-    )
+    import threading
+    from google import genai
+    from google.genai import types as gtypes
+
+    if not stream or not hasattr(genai.models.Models, "generate_content_stream"):
+        text, calls = await asyncio.to_thread(
+            _gemini_complete, api_key, model_name, messages, tools, timeout, temperature,
+        )
+        if text:
+            yield {"text": text}
+        if calls:
+            yield {"tool_calls": calls}
+        return
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+
+    def _run_stream() -> None:
+        try:
+            cl = genai.Client(
+                api_key=api_key,
+                http_options=gtypes.HttpOptions(timeout=max(10_000, int(timeout * 1000))),
+            )
+            contents, cfg = _gemini_build_request(messages, tools, temperature, gtypes)
+            all_calls: list[FunctionCall] = []
+            for chunk in cl.models.generate_content_stream(
+                model=model_name or "gemini-2.5-flash",
+                contents=contents,
+                config=cfg,
+            ):
+                txt = getattr(chunk, "text", None)
+                if txt:
+                    loop.call_soon_threadsafe(queue.put_nowait, ("text", txt))
+                chunk_calls = _extract_gemini_tool_calls(chunk, start_idx=len(all_calls))
+                if chunk_calls:
+                    all_calls.extend(chunk_calls)
+            if all_calls:
+                loop.call_soon_threadsafe(queue.put_nowait, ("calls", all_calls))
+        except Exception as exc:
+            loop.call_soon_threadsafe(queue.put_nowait, ("err", exc))
+        finally:
+            loop.call_soon_threadsafe(queue.put_nowait, ("done", None))
+
+    threading.Thread(target=_run_stream, daemon=True).start()
+    while True:
+        kind, val = await queue.get()
+        if kind == "done":
+            return
+        if kind == "err":
+            err = classify_exception(val, model=model_name, secret=api_key)
+            err.provider_name = "gemini"
+            raise err from None
+        if kind == "text":
+            yield {"text": val}
+        elif kind == "calls":
+            yield {"tool_calls": val}
 
 
 def missing_fields(cfg: dict) -> list[str]:

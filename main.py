@@ -1748,7 +1748,7 @@ class JarvisLive:
                         sc = response.server_content
 
                         chunk = getattr(sc, "stream_chunk", None)
-                        if chunk:
+                        if chunk and not self._interrupted:
                             self._streaming_active = True
                             stream_buf.append(chunk)
                             self.ui.stream_chunk(chunk, speaker=self._asst_name)
