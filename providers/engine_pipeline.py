@@ -137,6 +137,7 @@ class PipelineEngine:
         self._system = ""
         self._tools: Optional[list] = None
         self._declarations: list = []
+        self._all_declarations: list = []
         if config is not None:
             self._read_config(config)
 
@@ -486,6 +487,9 @@ class PipelineEngine:
     async def _generate(self) -> None:
         said: list[str] = []
         calls: list[FunctionCall] = []
+        streamed_parts: list[str] = []
+        streamed_any = False
+        stream_live = self.caps.get("tool_format") != "prompt"
         t0 = time.monotonic()
         first_word = None
         thinking = _ReasoningFilter()
@@ -498,10 +502,17 @@ class PipelineEngine:
             # pre-converted baseline tools.
             tools_for_turn = self._tools_for_turn()
             async for ev in self._llm.chat(self._messages(), tools_for_turn):
+                if ev.get("notice"):
+                    self._log(f"SYS: {ev['notice']}")
                 if ev.get("text"):
                     visible = thinking.feed(ev["text"])
-                    if visible and first_word is None:
-                        first_word = time.monotonic() - t0
+                    if visible:
+                        if first_word is None:
+                            first_word = time.monotonic() - t0
+                        if stream_live:
+                            streamed_any = True
+                            streamed_parts.append(visible)
+                            await self._emit(Msg.stream(visible))
                     pending += visible
                     # Emit and speak a SENTENCE at a time — never a fragment.
                     #
@@ -520,7 +531,13 @@ class PipelineEngine:
                 if ev.get("tool_calls"):
                     calls.extend(ev["tool_calls"])
 
-            pending += thinking.flush()
+            tail = thinking.flush()
+            if tail:
+                if stream_live:
+                    streamed_any = True
+                    streamed_parts.append(tail)
+                    await self._emit(Msg.stream(tail))
+                pending += tail
             if pending.strip():
                 said.append(pending.strip())
                 if first_word is None:
@@ -631,14 +648,30 @@ class PipelineEngine:
                 self._gen = asyncio.create_task(self._generate())
 
         except asyncio.CancelledError:
+            partial = "".join(streamed_parts).strip() if streamed_any else ("".join(said) + pending).strip()
+            if partial:
+                self._history.append({"role": "assistant", "content": partial})
             raise
         except Exception as e:
             # A failed generation must still end the turn. Without this the UI
             # sits in THINKING for ever and the stall watchdog reconnects an
             # engine whose only problem was one bad request.
             self._report("the language model", self._llm, e)
-            await self._emit(Msg.said(_failure_line("the language model", e)))
-            await self._emit(Msg.turn_end())
+            if streamed_any or getattr(e, "partial", False):
+                tail = thinking.flush()
+                if tail and stream_live:
+                    streamed_any = True
+                    streamed_parts.append(tail)
+                    await self._emit(Msg.stream(tail))
+                partial = "".join(streamed_parts).strip()
+                if partial:
+                    self._history.append({"role": "assistant", "content": partial})
+                # End the active streamed block without duplicating partial chunks.
+                await self._emit(Msg.turn_end())
+                self._log(f"SYS: {_failure_line('the language model', e)}")
+            else:
+                await self._emit(Msg.said(_failure_line("the language model", e)))
+                await self._emit(Msg.turn_end())
 
     async def _speak(self, text: str) -> None:
         if self._tts is None:
@@ -1074,7 +1107,7 @@ def _name_of(provider) -> str:
         return "none"
     # `last_voice` first: a language-following voice picks per turn, and the
     # report has to name what actually spoke rather than what was configured.
-    for attr in ("last_voice", "model", "model_name", "voice"):
+    for attr in ("last_voice", "last_model_used", "model", "model_name", "voice"):
         value = getattr(provider, attr, "")
         if value:
             extra = ""

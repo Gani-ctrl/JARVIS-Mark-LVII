@@ -78,6 +78,7 @@ a = Analysis(
         "youtube_transcript_api",
         "providers.llm_ollama",
         "providers.llm_openai",
+        "providers.llm_openrouter",
         "providers.engine_pipeline",
         "plugins.circuit_diagram",
         "platformdirs",

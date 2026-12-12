@@ -1064,6 +1064,9 @@ class LogWidget(QTextEdit):
         """)
         self._queue: list[str] = []
         self._typing  = False
+        self._streaming = False
+        self._stream_speaker = ""
+        self._stream_at_line_start = True
         self._text    = ""
         self._pos     = 0
         self._tag     = "sys"
@@ -1075,9 +1078,70 @@ class LogWidget(QTextEdit):
     def append_log(self, text: str):
         self._sig.emit(text)
 
+    def _insert_colored(self, text: str, color: str) -> None:
+        if not text:
+            return
+        cur = self.textCursor()
+        fmt = cur.charFormat()
+        fmt.setForeground(QBrush(qcol(color)))
+        cur.movePosition(cur.MoveOperation.End)
+        cur.insertText(text, fmt)
+        self.setTextCursor(cur)
+        self.ensureCursorVisible()
+
+    def _flush_typewriter(self) -> None:
+        if not self._typing:
+            return
+        self._tmr.stop()
+        rem = self._text[self._pos:]
+        col = {
+            "you": C.WHITE,
+            "ai": C.PRI,
+            "err": C.RED,
+            "file": C.GREEN,
+            "sys": C.TEXT_MED,
+        }.get(self._tag, C.TEXT)
+        self._insert_colored(rem + "\n", col)
+        self._typing = False
+        self._text = ""
+        self._pos = 0
+        self._stream_at_line_start = True
+
+    def append_stream_chunk(self, speaker: str, chunk: str) -> None:
+        """Render a live streamed chunk immediately on the Qt thread."""
+        if not chunk:
+            return
+        if self._typing:
+            self._flush_typewriter()
+        if not self._streaming:
+            self._streaming = True
+            self._stream_speaker = (speaker or "JARVIS").strip() or "JARVIS"
+            plain = self.toPlainText()
+            prefix = ""
+            if plain and not plain.endswith("\n"):
+                prefix = "\n"
+            self._insert_colored(f"{prefix}{self._stream_speaker}: ", C.PRI)
+            self._stream_at_line_start = False
+        self._insert_colored(chunk, C.PRI)
+        self._stream_at_line_start = chunk.endswith("\n")
+
+    def end_stream(self, cancelled: bool = False) -> None:
+        """Finalize the active streamed response block and flush queued logs."""
+        if not self._streaming:
+            return
+        if cancelled:
+            self._insert_colored(" [stopped]", C.TEXT_DIM)
+        if not self._stream_at_line_start:
+            self._insert_colored("\n", C.PRI)
+        self._streaming = False
+        self._stream_speaker = ""
+        self._stream_at_line_start = True
+        if self._queue and not self._typing:
+            self._next()
+
     def _enqueue(self, text: str):
         self._queue.append(text)
-        if not self._typing:
+        if not self._typing and not self._streaming:
             self._next()
 
     def _next(self):
@@ -2700,9 +2764,10 @@ class ProvidersOverlay(_HudOverlay):
     # for — the installed voices — has arrived. A signal rather than a direct
     # call because the worker must not touch a widget.
     _live_ready = pyqtSignal()
-    # (provider id, [(value, label), ...]) from a worker that went and asked an
-    # endpoint what it offers.
-    _models_ready = pyqtSignal(str, list)
+    # (provider id, [(value, label), ...], error_message) from a worker thread
+    _models_ready = pyqtSignal(str, list, str)
+    # (provider id, ok, message, vision_known_or_none) from background probe
+    _test_ready = pyqtSignal(str, bool, str, object)
     _OW = 760                       # the window's own minimum is 820
 
     # Which provider fills each slot, and what the slot is FOR — in the words
@@ -2731,8 +2796,11 @@ class ProvidersOverlay(_HudOverlay):
         # nothing in this folder may run before somebody opens it.
         self._live_ready.connect(self._on_live_ready)
         self._models_ready.connect(self._on_models_ready)
+        self._test_ready.connect(self._on_test_ready)
         self._model_cache: dict[str, list] = {}
         self._fetching: set = set()
+        self._testing: set = set()
+        self._action_btns: dict[str, dict[str, QPushButton]] = {}
         for _kind in ("tts", "stt", "llm"):
             for _decl in registry.discover(_kind):
                 try:
@@ -2895,21 +2963,36 @@ class ProvidersOverlay(_HudOverlay):
             self._rebuild_body()
 
     # ── Asking an endpoint what it has, without being asked to ──────────────
-    def _fetch_models(self, pid: str) -> None:
-        """Go and get the model list in the background.
+    @staticmethod
+    def _combo_value(box: QComboBox) -> str:
+        """Return the underlying item data for a combo box selection when available."""
+        if box.isEditable():
+            txt = box.currentText().strip()
+            if not txt:
+                return ""
+            idx = box.findText(txt)
+            if idx >= 0:
+                data = box.itemData(idx)
+                if data is not None and str(data).strip():
+                    return str(data).strip()
+            if " (" in txt and txt.endswith(")"):
+                candidate = txt[txt.rfind("(") + 1 : -1].strip()
+                if candidate and "/" in candidate:
+                    return candidate
+            return txt
+        data = box.currentData()
+        return str(data).strip() if data is not None else ""
 
-        Pressing LIST worked, and making somebody press it was still wrong: at
-        the moment a local server is chosen, the one thing they need is the list
-        of models on it, and the app can simply go and read it. A button whose
-        only job is "now do the obvious next thing" is a button that should not
-        exist.
+    def _set_busy(self, pid: str, busy: bool) -> None:
+        btns = self._action_btns.get(pid) or {}
+        for btn in btns.values():
+            try:
+                btn.setEnabled(not busy)
+            except RuntimeError:
+                pass
 
-        Off the interface thread, because it is a network call — a local server
-        answers in milliseconds and a cloud one does not, and a panel that
-        freezes while it finds out is worse than one that fills in a second
-        later. Failure is silent: not reaching the endpoint yet is the normal
-        state while somebody is still typing an address, and TEST is where a
-        real answer about reachability belongs."""
+    def _fetch_models(self, pid: str, *, explicit: bool = False) -> None:
+        """Go and get the model/voice list in a background worker thread."""
         import threading
 
         if not pid or pid in self._fetching:
@@ -2918,24 +3001,32 @@ class ProvidersOverlay(_HudOverlay):
             values = self._values(pid) or dict(self._get_cfg(pid))
         except Exception:
             values = dict(self._get_cfg(pid))
-        if not values.get("base_url") and not values.get("api_key"):
+        if pid != "openrouter" and not values.get("base_url") and not values.get("api_key"):
             return
         self._fetching.add(pid)
+        if explicit:
+            self._say(pid, "loading models…", C.TEXT_DIM)
+            self._set_busy(pid, True)
 
         def work():
             items = []
+            err_msg = ""
             try:
                 inst = self._registry.build(pid, values)
-                if hasattr(inst, "models"):
-                    items = [(m, m) for m in inst.models(timeout=6.0)]
+                if hasattr(inst, "model_choices"):
+                    items = list(inst.model_choices(timeout=8.0, use_cache=not explicit))
+                elif hasattr(inst, "models"):
+                    items = [(m, m) for m in inst.models(timeout=8.0)]
                 elif hasattr(inst, "voices"):
                     items = list(inst.voices())
-            except Exception:
+            except Exception as e:
+                from memory.config_manager import scrub_secret
                 items = []
+                err_msg = scrub_secret(f"{type(e).__name__}: {str(e)[:140]}")
             finally:
                 self._fetching.discard(pid)
-            if items:
-                self._models_ready.emit(pid, items)
+            if items or explicit or err_msg:
+                self._models_ready.emit(pid, items, err_msg)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -2964,28 +3055,82 @@ class ProvidersOverlay(_HudOverlay):
 
         threading.Thread(target=lambda: fn(values, report), daemon=True).start()
 
-    def _on_models_ready(self, pid: str, items: list) -> None:
-        self._model_cache[pid] = list(items)
+    def _on_models_ready(self, pid: str, items: list, err_msg: str = "") -> None:
+        self._set_busy(pid, False)
+        if items:
+            self._model_cache[pid] = list(items)
         if self.isHidden():
             return
-        key = "voice_id" if any(v != l for v, l in items) else "model"
+        if err_msg and not items:
+            self._say(pid, f"✕  {err_msg}", C.RED)
+            return
+        if not items:
+            self._say(pid, "No models returned by this endpoint.", C.ACC)
+            return
+        is_voice = (
+            self._edits.get(pid, {}).get("voice_id") is not None
+            and self._edits.get(pid, {}).get("model") is None
+        )
+        key = "voice_id" if is_voice else "model"
         entry = self._edits.get(pid, {}).get(key)
         if entry is None:
             entry = self._edits.get(pid, {}).get("model")
         if entry is None or not isinstance(entry[0], QComboBox):
             return
         box = entry[0]
-        keep = box.currentText()
+        keep = self._combo_value(box)
+        box.blockSignals(True)
         box.clear()
+        known_ids = set()
         for value, label in items:
-            box.addItem(str(label), str(value))
-        j = box.findData(keep)
-        if j >= 0:
-            box.setCurrentIndex(j)
-        elif keep:
-            box.setCurrentText(keep)
-        self._say(pid, f"{len(items)} model{'s' if len(items) != 1 else ''} "
-                       f"found on this server — pick one above.", C.TEXT_DIM)
+            sv = str(value)
+            known_ids.add(sv)
+            box.addItem(str(label), sv)
+        unavailable_saved = False
+        if keep:
+            j = box.findData(keep)
+            if j >= 0:
+                box.setCurrentIndex(j)
+            else:
+                unavailable_saved = True
+                box.addItem(f"{keep} (unavailable in catalog)", keep)
+                box.setCurrentIndex(box.count() - 1)
+        elif box.count() > 0:
+            box.setCurrentIndex(0)
+        box.blockSignals(False)
+
+        # Keep OpenRouter's optional fallback_model combo synchronized too
+        fb_entry = self._edits.get(pid, {}).get("fallback_model")
+        if fb_entry is not None and isinstance(fb_entry[0], QComboBox):
+            fb_box = fb_entry[0]
+            fb_keep = self._combo_value(fb_box)
+            fb_box.blockSignals(True)
+            fb_box.clear()
+            fb_box.addItem("— default —", "")
+            for value, label in items:
+                fb_box.addItem(str(label), str(value))
+            if fb_keep:
+                fj = fb_box.findData(fb_keep)
+                if fj < 0:
+                    fb_box.addItem(str(fb_keep), str(fb_keep))
+                    fj = fb_box.count() - 1
+                fb_box.setCurrentIndex(fj)
+            else:
+                fb_box.setCurrentIndex(0)
+            fb_box.blockSignals(False)
+
+        if unavailable_saved:
+            self._say(
+                pid,
+                f"⚠  {len(items)} models loaded; saved model '{keep}' was not returned.",
+                C.ACC,
+            )
+        else:
+            self._say(
+                pid,
+                f"✓  {len(items)} model{'s' if len(items) != 1 else ''} available — pick one above.",
+                C.GREEN if len(items) > 0 else C.TEXT_DIM,
+            )
 
     def _set_mode(self, value: str) -> None:
         if value == self._mode:
@@ -3318,12 +3463,22 @@ class ProvidersOverlay(_HudOverlay):
         self._status[pid] = status
 
         brow = QHBoxLayout(); brow.setSpacing(6)
-        brow.addWidget(self._btn("TEST", lambda _=0, p=pid: self._test(p), C.PRI))
+        btns: dict[str, QPushButton] = {}
+        test_btn = self._btn("TEST", lambda _=0, p=pid: self._test(p), C.PRI)
+        btns["test"] = test_btn
+        brow.addWidget(test_btn)
         # Not "LIST" any more: the list arrives on its own when a service is
         # chosen. This is the button for when it did not — the server was
         # starting up, or a model has just been pulled.
         if any(k in shown for k in ("model", "voice_id", "voice")):
-            brow.addWidget(self._btn("↻ REFRESH", lambda _=0, p=pid: self._list(p)))
+            ref_btn = self._btn("↻ REFRESH", lambda _=0, p=pid: self._list(p))
+            btns["refresh"] = ref_btn
+            brow.addWidget(ref_btn)
+        if pid == "openrouter" and "api_key" in shown:
+            rm_btn = self._btn("REMOVE KEY", lambda _=0, p=pid: self._remove_provider_key(p), C.RED)
+            btns["remove_key"] = rm_btn
+            brow.addWidget(rm_btn)
+        self._action_btns[pid] = btns
         if advanced:
             brow.addWidget(self._btn(
                 ("⌃ LESS" if self._more.get(pid) else "⌄ MORE"),
@@ -3361,7 +3516,7 @@ class ProvidersOverlay(_HudOverlay):
                 w.addItem("— default —", "")
             for c in choices:
                 w.addItem(str(c), str(c))
-            w.setEditable(f.key in ("base_url", "model", "voice_id"))
+            w.setEditable(f.key in ("base_url", "model", "fallback_model", "voice_id"))
             if w.isEditable():
                 w.lineEdit().setStyleSheet(f"color: {C.TEXT}; background: transparent;")
             if value:
@@ -3370,14 +3525,26 @@ class ProvidersOverlay(_HudOverlay):
                     w.addItem(str(value), str(value))
                     j = w.count() - 1
                 w.setCurrentIndex(j)
-                if w.isEditable():
-                    w.setCurrentText(str(value))
             return w
         if f.kind == "bool":
             w = self._combo()
             w.addItem("no", "")
             w.addItem("yes", "1")
             w.setCurrentIndex(1 if str(value) in ("1", "True", "true") else 0)
+            return w
+        if f.kind == "secret" and pid == "openrouter" and f.key == "api_key":
+            from memory.config_manager import (
+                get_openrouter_key,
+                is_openrouter_configured,
+                mask_api_key,
+            )
+            w = self._line("")
+            w.setEchoMode(QLineEdit.EchoMode.Password)
+            if is_openrouter_configured():
+                masked = mask_api_key(get_openrouter_key())
+                w.setPlaceholderText(f"Configured ({masked}) — enter new key")
+            elif f.hint:
+                w.setPlaceholderText(f.hint[:64])
             return w
         w = self._line(str(value if value is not None else ""))
         if f.kind == "secret":
@@ -3505,15 +3672,20 @@ class ProvidersOverlay(_HudOverlay):
             return ()
 
     def _values(self, pid: str) -> dict:
+        from memory.config_manager import is_openrouter_configured
+
         out = {}
         hidden = self._hidden.get(pid, set())
         stored = self._get_cfg(pid)
         for key, (w, _f) in self._edits.get(pid, {}).items():
             if isinstance(w, QComboBox):
-                value = (w.currentText().strip() if w.isEditable()
-                         else (w.currentData() or ""))
+                value = self._combo_value(w)
             else:
                 value = w.text().strip()
+            # Keep vaulted OpenRouter keys intact when the masked password box
+            # is left untouched.
+            if pid == "openrouter" and key == "api_key" and not value and is_openrouter_configured():
+                continue
             # A field nobody can see must never blank out a setting that has
             # one. These widgets are rebuilt on every redraw, and a redraw that
             # raced a background fetch could recreate a hidden address as empty
@@ -3525,6 +3697,24 @@ class ProvidersOverlay(_HudOverlay):
                 continue
             out[key] = value
         return out
+
+    def _remove_provider_key(self, pid: str) -> None:
+        if pid != "openrouter":
+            return
+        from memory.config_manager import delete_openrouter_key
+
+        delete_openrouter_key()
+        self._model_cache.pop(pid, None)
+        entry = self._edits.get(pid, {}).get("api_key")
+        if entry is not None and isinstance(entry[0], QLineEdit):
+            entry[0].clear()
+            hint = getattr(entry[1], "hint", "") or "sk-or-v1-..."
+            entry[0].setPlaceholderText(hint[:64])
+        try:
+            self._registry.reset()
+        except Exception:
+            pass
+        self._say(pid, "✓  Stored OpenRouter API key removed.", C.TEXT_DIM)
 
     def _remember_edits(self) -> None:
         """Keep what has been typed when the form is rebuilt.
@@ -3545,28 +3735,42 @@ class ProvidersOverlay(_HudOverlay):
             lb.setStyleSheet(f"color: {colour}; background: transparent; border: none;")
 
     def _test(self, pid: str) -> None:
-        # Read the boxes BEFORE letting Qt run. `processEvents` will happily
-        # deliver a queued rebuild, which deletes the very widgets this is
-        # about to read — and a deleted QWidget raises rather than returning
-        # something wrong, so it takes the click down with it.
-        values = self._values(pid)
-        self._say(pid, "checking…", C.TEXT_DIM)
-        QApplication.processEvents()
-        try:
-            inst = self._registry.build(pid, values)
-            probe = getattr(inst, "probe", None)
-            if probe is None:
-                self._say(pid, "Nothing to check for this one.", C.TEXT_DIM)
-                return
-            ok, msg = probe()
-        except Exception as e:
-            self._say(pid, f"✕  {type(e).__name__}: {str(e)[:150]}", C.RED)
+        import threading
+
+        if pid in self._testing:
             return
-        self._say(pid, ("✓  " if ok else "✕  ") + msg, C.GREEN if ok else C.ACC)
-        # TEST is also where "can this model see?" gets answered — by asking the
-        # endpoint, not the user. Write the answer back into the stored settings
-        # so the assistant is told the truth about its own eyes.
-        seen = (getattr(inst, "caps", {}) or {}).get("vision")
+        values = self._values(pid)
+        self._testing.add(pid)
+        self._set_busy(pid, True)
+        self._say(pid, "checking…", C.TEXT_DIM)
+
+        def work():
+            ok, msg, seen = False, "", None
+            try:
+                inst = self._registry.build(pid, values)
+                probe = getattr(inst, "probe", None)
+                if probe is None:
+                    self._testing.discard(pid)
+                    self._test_ready.emit(pid, True, "Nothing to check for this one.", None)
+                    return
+                ok, msg = probe()
+                seen = (getattr(inst, "caps", {}) or {}).get("vision") if ok else None
+            except Exception as e:
+                from memory.config_manager import scrub_secret
+                ok = False
+                msg = scrub_secret(f"{type(e).__name__}: {str(e)[:150]}")
+            finally:
+                self._testing.discard(pid)
+            self._test_ready.emit(pid, bool(ok), str(msg), seen)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_test_ready(self, pid: str, ok: bool, msg: str, seen: object) -> None:
+        self._set_busy(pid, False)
+        if msg == "Nothing to check for this one.":
+            self._say(pid, msg, C.TEXT_DIM)
+            return
+        self._say(pid, ("✓  " if ok else "✕  ") + msg, C.GREEN if ok else C.RED if not msg.startswith("Rate") else C.ACC)
         if ok and seen is not None:
             from memory.config_manager import save_provider_config
             save_provider_config(pid, {"vision": "1" if seen else ""})
@@ -3575,40 +3779,7 @@ class ProvidersOverlay(_HudOverlay):
                 entry[0].setCurrentIndex(1 if seen else 0)
 
     def _list(self, pid: str) -> None:
-        values = self._values(pid)          # before processEvents — see _test
-        self._say(pid, "reading…", C.TEXT_DIM)
-        QApplication.processEvents()
-        try:
-            inst = self._registry.build(pid, values)
-            if hasattr(inst, "models"):
-                items, key = [(m, m) for m in inst.models()], "model"
-            elif hasattr(inst, "voices"):
-                items, key = list(inst.voices()), "voice_id"
-            else:
-                self._say(pid, "Nothing to list for this one.", C.TEXT_DIM)
-                return
-        except Exception as e:
-            self._say(pid, f"✕  {type(e).__name__}: {str(e)[:150]}", C.RED)
-            return
-
-        entry = self._edits.get(pid, {}).get(key)
-        if entry is None or not items:
-            self._say(pid, f"✓  {len(items)} found." if items else "None found.",
-                      C.GREEN if items else C.TEXT_DIM)
-            return
-        box = entry[0]
-        if isinstance(box, QComboBox):
-            keep = box.currentText()
-            box.clear()
-            for value, label in items:
-                box.addItem(str(label), str(value))
-            j = box.findData(keep)
-            box.setCurrentIndex(j if j >= 0 else 0)
-        else:
-            self._say(pid, f"✓  {len(items)} available: "
-                           f"{', '.join(str(v) for v, _ in items[:8])}", C.GREEN)
-            return
-        self._say(pid, f"✓  {len(items)} available — pick one above.", C.GREEN)
+        self._fetch_models(pid, explicit=True)
 
     def _install(self, pid: str) -> None:
         """Fetch a provider's optional dependency, off the Qt thread — pip takes
@@ -3639,17 +3810,29 @@ class ProvidersOverlay(_HudOverlay):
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _apply(self) -> None:
-        from memory.config_manager import (get_pipeline, get_provider_mode,
-                                           save_providers)
+    def _engine_snapshot(self) -> tuple:
+        from hashlib import sha256
+        from memory.config_manager import (
+            get_openrouter_key,
+            get_pipeline,
+            get_provider_config,
+            get_provider_mode,
+        )
+        pipe = dict(get_pipeline())
+        llm_pid = str(pipe.get("llm") or "")
+        llm_cfg = tuple(sorted((k, str(v)) for k, v in get_provider_config(llm_pid).items())) if llm_pid else ()
+        or_key = get_openrouter_key() or ""
+        or_hash = sha256(or_key.encode("utf-8")).hexdigest()[:12] if or_key else ""
+        return (get_provider_mode(), tuple(sorted(pipe.items())), llm_cfg, or_hash)
 
-        before = (get_provider_mode(), dict(get_pipeline()))
+    def _apply(self) -> None:
+        from memory.config_manager import save_api_keys, save_providers
+
+        before = self._engine_snapshot()
         if hasattr(self, "_gemini_key_edit") and self._gemini_key_edit is not None:
             gk = self._gemini_key_edit.text().strip()
             if gk:
-                cfg = _read_full_config()
-                cfg["gemini_api_key"] = gk
-                API_FILE.write_text(json.dumps(cfg, indent=4), encoding="utf-8")
+                save_api_keys(gk)
 
         # ONE write, not five. See save_providers for what the five cost.
         creds = {pid: self._values(pid) for pid in list(self._edits)}
@@ -3671,6 +3854,11 @@ class ProvidersOverlay(_HudOverlay):
             sidecar_first=self._first_combo.currentData() == "before",
         )
 
+        # Clear transient plaintext from OpenRouter password field after vaulting
+        or_entry = self._edits.get("openrouter", {}).get("api_key")
+        if or_entry is not None and isinstance(or_entry[0], QLineEdit):
+            or_entry[0].clear()
+
         # Providers are cached by configuration; a changed setting must not go
         # on being served by an object built from the old one.
         try:
@@ -3678,7 +3866,7 @@ class ProvidersOverlay(_HudOverlay):
         except Exception:
             pass
 
-        after = (get_provider_mode(), dict(get_pipeline()))
+        after = self._engine_snapshot()
         self.hide()
         # Background-request settings take effect on the next call with no
         # reconnect. Only the conversation engine needs the session rebuilt.
@@ -4293,6 +4481,8 @@ class RemoteKeyOverlay(QWidget):
 
 class MainWindow(QMainWindow):
     _log_sig        = pyqtSignal(str)
+    _stream_chunk_sig = pyqtSignal(str, str)  # (speaker, text chunk) — thread-safe streaming
+    _stream_end_sig   = pyqtSignal(bool)      # (cancelled) — finalize streamed log block
     _state_sig      = pyqtSignal(str)
     _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
     _diagram_sig    = pyqtSignal(str, str, str)  # (title, PNG path, component list)
@@ -4595,6 +4785,7 @@ class MainWindow(QMainWindow):
             "toggle_autostart": self._toggle_autostart,
             "voice_change": lambda: self.on_voice_change() if self.on_voice_change else None,
             "on_gemini_configured": self._on_gemini_key_ready,
+            "on_engine_changed": self._on_providers_applied,
         })
         self._monitor_page = SystemMonitorPage()
 
@@ -4633,6 +4824,8 @@ class MainWindow(QMainWindow):
         self._update_metrics()
 
         self._log_sig.connect(self._log.append_log)
+        self._stream_chunk_sig.connect(self._log.append_stream_chunk)
+        self._stream_end_sig.connect(self._log.end_stream)
         self._state_sig.connect(self._apply_state)
         self._content_sig.connect(self._show_content)
         self._diagram_sig.connect(self._show_diagram)
@@ -5380,10 +5573,15 @@ class MainWindow(QMainWindow):
                 from memory import config_manager as _cm
                 mode = _cm.get_provider_mode()
                 gem_key = _cm.get_gemini_key()
+                or_ready = (
+                    mode == "pipeline"
+                    and _cm.get_pipeline().get("llm") == "openrouter"
+                    and _cm.is_openrouter_configured()
+                )
             except Exception:
-                mode, gem_key = "gemini", None
+                mode, gem_key, or_ready = "gemini", None, False
 
-            if mode != "custom" and gem_key:
+            if (mode != "custom" and gem_key) or or_ready:
                 self._offline_lbl.setText("● ONLINE")
                 self._offline_lbl.setStyleSheet(
                     "color: #22c55e; background: transparent; border: none;")
@@ -7163,6 +7361,7 @@ class MainWindow(QMainWindow):
         mean 'the conversation has to be rebuilt', main.py already keeps the
         transcript across such a rebuild through session resumption, and one
         path that is known to work is better than two that look alike."""
+        self._ready = self._check_config()
         self._log.append_log("SYS: Engine settings saved — reconnecting.")
         if self.on_audio_device_change:
             self.on_audio_device_change()
@@ -7340,8 +7539,8 @@ class MainWindow(QMainWindow):
 
     def _check_config(self) -> bool:
         try:
-            from memory.config_manager import is_configured
-            return is_configured()
+            from memory.config_manager import is_any_engine_configured
+            return is_any_engine_configured()
         except Exception:
             return False
 
@@ -7592,9 +7791,18 @@ class JarvisUI:
     def write_log(self, text: str):
         self._win._log_sig.emit(text)
 
+    def stream_chunk(self, text: str, speaker: str = "JARVIS") -> None:
+        """Thread-safe: display a live response chunk immediately on the Qt thread."""
+        if text:
+            self._win._stream_chunk_sig.emit(str(speaker or "JARVIS"), str(text))
+
+    def stream_end(self, cancelled: bool = False) -> None:
+        """Thread-safe: finalize an active live-streamed response block."""
+        self._win._stream_end_sig.emit(bool(cancelled))
+
     def wait_for_api_key(self):
-        from memory.config_manager import is_configured
-        while not (self._win._ready or is_configured()):
+        from memory.config_manager import is_any_engine_configured
+        while not (self._win._ready or is_any_engine_configured()):
             time.sleep(0.25)
 
     def show_content(self, title: str, text: str):

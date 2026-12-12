@@ -176,6 +176,7 @@ class ServerContent:
     input_transcription: Optional[Transcription] = None
     turn_complete: bool = False
     interrupted: bool = False
+    stream_chunk: Optional[str] = None
 
 
 @dataclass
@@ -196,6 +197,11 @@ class Msg:
         """What the assistant is saying — feeds the log AND the avatar's mouth."""
         return Msg(server_content=ServerContent(
             output_transcription=Transcription(text)))
+
+    @staticmethod
+    def stream(text: str) -> "Msg":
+        """One incremental text chunk as it arrives from a streaming LLM."""
+        return Msg(server_content=ServerContent(stream_chunk=text))
 
     @staticmethod
     def heard(text: str) -> "Msg":

@@ -85,7 +85,7 @@ stateDiagram-v2
 | Module | What It Does |
 |---|---|
 | **3D Holographic HUD** | Real-time audio-reactive 3D mesh, custom Hue Wheel accent, system telemetry (CPU/RAM/GPU/Temp/Disk) |
-| **Voice & Wake Word** | Gemini Live, local Whisper STT, Piper TTS, push-to-talk & wake-word |
+| **Voice & Wake Word** | Gemini Live, OpenRouter multi-model cloud routing, local Whisper STT, Piper TTS, push-to-talk & wake-word |
 | **Windows Screen Control** | Mouse, keyboard, clipboard, window management, and UI Automation |
 | **In-App YouTube** | Search and play YouTube videos directly inside the JARVIS HUD |
 | **Flight Booking Sandbox** | Compare one-way, return, and multi-city flights; review sample fare rules; confirm simulated booking handoffs on the HUD |
@@ -132,6 +132,54 @@ provider. Live seat maps and fare grids are not integrated. See the flight
 booking guide for workflow examples, failure scenarios, and other limitations.
 
 ---
+
+---
+
+## OpenRouter Multi-Model Integration
+
+JARVIS integrates [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) as a first-class LLM provider inside its existing pipeline architecture (`providers/llm_openrouter.py`), alongside Gemini Live and local Ollama.
+
+- **What it provides**: Access to dozens of OpenRouter cloud models behind a single API key, encrypted local credential storage, dynamic live model discovery, progressive token-by-token streaming in the activity log, and bounded automatic fallback across backup models or secondary providers (`gemini`, `ollama`).
+- **Scope note on OpenOmniRouter**: OpenRouter's official v1 REST and SSE specification is implemented here; because no official public API specification for "OpenOmniRouter" was available, no proprietary endpoint was invented. Custom OpenAI-compatible gateways remain supported under **Settings → Engine & Providers → ② THINKING → Something else (custom address)**.
+
+### Prerequisites
+
+1. A free or paid account on [openrouter.ai](https://openrouter.ai) and an API key from [openrouter.ai/keys](https://openrouter.ai/keys).
+2. Active internet connectivity to `https://openrouter.ai/api/v1`.
+3. Existing Python dependencies in `requirements.txt` (`httpx`, `cryptography`, `pywin32` on Windows, `PyQt6`).
+
+### Configuring Your OpenRouter API Key
+
+Keys saved in the UI are validated against `GET /api/v1/key` and encrypted at rest via `memory/config_manager.py` (Windows DPAPI on Windows; `0o600` Fernet vault on Linux/macOS) — plaintext keys are never stored in `config/api_keys.json` or displayed back in the UI:
+
+1. Open **Settings → AI Engine & Models** (or click **Providers Panel**).
+2. Select **OpenRouter (Multi-Model Cloud)** as the active engine.
+3. Paste your key (`sk-or-v1-...`), click **Verify Key**, and click **Save Engine Settings**.
+4. You can replace or delete the stored key anytime via **Remove** / **REMOVE KEY**, or optionally provide `OPENROUTER_API_KEY` via your shell/environment as a runtime fallback (see `.env.example`).
+
+### Dynamic Model Discovery & Switching
+
+- Click **Refresh Models** (or **↻ REFRESH** in Providers) to query `GET /api/v1/models/user` (automatically falling back to `GET /api/v1/models` on 404/405).
+- Models appear with readable display names and model IDs (`Name (provider/model)`), while persisting the exact OpenRouter model slug in settings.
+- If a previously saved model is missing from the refreshed catalog, JARVIS retains it cleanly and warns you in the status line.
+
+### Real-Time Streaming & Automatic Fallback
+
+- **Real-time streaming**: Responses arrive via OpenRouter Server-Sent Events (`POST /chat/completions` with `stream=true`) and emit `Msg.stream` chunks directly to the Qt log on arrival without blocking the UI thread or duplicating output on completion or cancellation.
+- **Bounded automatic fallback**: Optionally configure an OpenRouter **Fallback Model** (e.g., `google/gemini-2.5-flash`) and/or a **Fallback Provider** (`gemini` or `ollama`). Retryable failures (`404`, `408`, `429`, `5xx`, timeouts, pre-stream network errors) advance sequentially through `[primary -> fallback_model -> fallback_provider]` and log the switch in the activity panel. Permanent failures (`400`, `401`, `402`, `403`, `422`) fail immediately without blind retries, and mid-stream failures after partial text do not restart on fallback so output never duplicates.
+
+### Troubleshooting & Security Considerations
+
+- **401 Invalid API Key / Key Disabled**: Verify your key status at [openrouter.ai/keys](https://openrouter.ai/keys) and re-save it in Settings.
+- **402 Insufficient Credits / 429 Rate Limit**: Check OpenRouter account balance or select a `:free` / alternative fallback model.
+- **Empty or Unreachable Catalog**: Check network/firewall access to `https://openrouter.ai/api/v1`; cached models remain selectable until connectivity recovers.
+- **Secret Hygiene**: Never commit `.env`, `config/api_keys.json`, or `config/secrets/`. Log and error helpers mask keys (`sk-or-...xxxx`) and redact credentials (`[REDACTED]`).
+
+Run the OpenRouter test suite with:
+
+```powershell
+$env:QT_QPA_PLATFORM='offscreen'; .venv\Scripts\python.exe -m unittest tests.test_openrouter_integration -v
+```
 
 ---
 

@@ -313,6 +313,13 @@ def note_live_failure(model: str, err: str) -> bool:
     return False
 
 
+def usable_rungs(ladder) -> list[str]:
+    """Rungs not currently in cooldown, falling back to the full ladder if all rest."""
+    seq = list(ladder or ())
+    active = [m for m in seq if not _cooling(m)]
+    return active or seq
+
+
 def _cooling(model: str) -> bool:
     with _cool_lock:
         until = _cooldown.get(model, 0.0)
@@ -727,7 +734,14 @@ def call(contents, tier: str = FAST, config=None,
             return cl.models.generate_content(**kwargs)
         except Exception as e:
             msg = str(e)
-            if is_quota_error(msg):
+            if getattr(e, "retryable", None) is False or "401" in msg:
+                # Permanent auth/validation error on a provider rung: do not keep retrying
+                if model.startswith(PROVIDER_PREFIX):
+                    _cool(model, _GONE_SECONDS)
+                print(f"[Gemini] {model}: non-retryable error — {msg[:140]}")
+                if model.startswith(PROVIDER_PREFIX) and len(tried) == 1:
+                    return None
+            elif is_quota_error(msg):
                 _cool(model)
                 print(f"[Gemini] {model}: out of quota — skipping it for "
                       f"{_COOLDOWN_SECONDS // 60} minutes")

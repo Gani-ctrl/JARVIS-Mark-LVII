@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -18,6 +19,17 @@ CONFIG_DIR  = BASE_DIR / "config"
 CONFIG_FILE = CONFIG_DIR / "api_keys.json"
 SECRETS_DIR = CONFIG_DIR / "secrets"
 
+_DEFAULT_CONFIG_DIR  = CONFIG_DIR
+_DEFAULT_SECRETS_DIR = SECRETS_DIR
+
+
+def _secrets_dir() -> Path:
+    if SECRETS_DIR != _DEFAULT_SECRETS_DIR:
+        return SECRETS_DIR
+    if CONFIG_DIR != _DEFAULT_CONFIG_DIR:
+        return CONFIG_DIR / "secrets"
+    return get_base_dir() / "config" / "secrets"
+
 
 def ensure_config_dir() -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -27,12 +39,14 @@ def config_exists() -> bool:
     return CONFIG_FILE.exists() or _gemini_secret_exists()
 
 
-# ── Encrypted Windows DPAPI Credential Storage for Gemini API Key ─────────────
+# ── Encrypted Windows DPAPI / Fernet Credential Storage ──────────────────────
 
-class _GeminiVault:
-    """Stores the user's Gemini API key encrypted at rest under Windows DPAPI."""
+class _SecretVault:
+    """Stores an API key encrypted at rest under Windows DPAPI or Fernet."""
 
-    def __init__(self) -> None:
+    def __init__(self, secret_name: str, description: str) -> None:
+        self._name = secret_name
+        self._description = description
         self._dpapi = None
         if os.name == "nt":
             try:
@@ -47,7 +61,7 @@ class _GeminiVault:
     def _fernet(self):
         from cryptography.fernet import Fernet
 
-        sdir = get_base_dir() / "config" / "secrets"
+        sdir = _secrets_dir()
         sdir.mkdir(parents=True, exist_ok=True)
         kpath = sdir / ".master.key"
         if kpath.exists():
@@ -63,16 +77,16 @@ class _GeminiVault:
         return Fernet(raw_k)
 
     def _paths(self) -> tuple[Path, Path]:
-        sdir = get_base_dir() / "config" / "secrets"
-        return sdir / "gemini.dpapi", sdir / "gemini.enc"
+        sdir = _secrets_dir()
+        return sdir / f"{self._name}.dpapi", sdir / f"{self._name}.enc"
 
     def save(self, api_key: str) -> None:
-        sdir = get_base_dir() / "config" / "secrets"
+        sdir = _secrets_dir()
         sdir.mkdir(parents=True, exist_ok=True)
         dp, ep = self._paths()
         raw = api_key.strip().encode("utf-8")
         if self._dpapi is not None:
-            blob = self._dpapi.CryptProtectData(raw, "JARVIS:gemini_api_key", None, None, None, 0)
+            blob = self._dpapi.CryptProtectData(raw, self._description, None, None, None, 0)
             dp.write_bytes(blob)
             if ep.exists():
                 ep.unlink(missing_ok=True)
@@ -114,7 +128,15 @@ class _GeminiVault:
         return dp.is_file() or ep.is_file()
 
 
+class _GeminiVault(_SecretVault):
+    """Stores the user's Gemini API key encrypted at rest under Windows DPAPI."""
+
+    def __init__(self) -> None:
+        super().__init__("gemini", "JARVIS:gemini_api_key")
+
+
 _gemini_vault = _GeminiVault()
+_openrouter_vault = _SecretVault("openrouter", "JARVIS:openrouter_api_key")
 
 
 def _gemini_secret_exists() -> bool:
@@ -123,6 +145,35 @@ def _gemini_secret_exists() -> bool:
 
 def gemini_vault_backend() -> str:
     return _gemini_vault.backend_name()
+
+
+def openrouter_vault_backend() -> str:
+    return _openrouter_vault.backend_name()
+
+
+_OPENROUTER_KEY_RE = re.compile(r"sk-or-v1-[A-Za-z0-9_-]{6,}")
+_BEARER_KEY_RE = re.compile(r"(?i)(Bearer\s+)sk-or-[A-Za-z0-9_-]{4,}")
+
+
+def mask_api_key(api_key: str | None) -> str:
+    """Return a masked display representation of an API key; never returns the full secret."""
+    clean = (api_key or "").strip()
+    if not clean:
+        return ""
+    if len(clean) <= 10:
+        return "•" * len(clean)
+    return f"{clean[:6]}...{clean[-4:]}"
+
+
+def scrub_secret(text: str, secret: str | None = None) -> str:
+    """Redact any explicit secret or OpenRouter key pattern from logs and error messages."""
+    out = str(text or "")
+    clean = (secret or "").strip()
+    if clean:
+        out = out.replace(clean, "[REDACTED]")
+    out = _OPENROUTER_KEY_RE.sub("[REDACTED]", out)
+    out = _BEARER_KEY_RE.sub(r"\1[REDACTED]", out)
+    return out
 
 
 def save_api_keys(gemini_api_key: str) -> None:
@@ -185,6 +236,173 @@ def get_gemini_key() -> str | None:
 def is_configured() -> bool:
     key = get_gemini_key()
     return bool(key and len(key.strip()) > 15)
+
+
+def _strip_plaintext_openrouter_key(data: dict) -> bool:
+    """Remove any plaintext OpenRouter API key from parsed api_keys.json dict.
+
+    Returns True when any field was removed so callers only rewrite on change.
+    """
+    changed = False
+    if "openrouter_api_key" in data:
+        data.pop("openrouter_api_key", None)
+        changed = True
+    prov = data.get("providers")
+    if isinstance(prov, dict):
+        creds = prov.get("creds")
+        if isinstance(creds, dict):
+            or_cfg = creds.get("openrouter")
+            if isinstance(or_cfg, dict) and "api_key" in or_cfg:
+                or_cfg.pop("api_key", None)
+                changed = True
+    return changed
+
+
+def save_openrouter_key(api_key: str) -> None:
+    """Encrypt and store the user's OpenRouter API key, stripping any plaintext copy from JSON."""
+    clean = (api_key or "").strip()
+    if not clean:
+        delete_openrouter_key()
+        return
+
+    _openrouter_vault.save(clean)
+
+    ensure_config_dir()
+    data: dict = {}
+    if CONFIG_FILE.exists():
+        try:
+            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    if not isinstance(data, dict):
+        data = {}
+    _strip_plaintext_openrouter_key(data)
+    data.setdefault("os_system", "windows" if os.name == "nt" else sys.platform)
+    CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
+
+
+def delete_openrouter_key() -> None:
+    """Safely remove stored OpenRouter API key from the encrypted vault and JSON."""
+    _openrouter_vault.delete()
+    if CONFIG_FILE.exists():
+        try:
+            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and _strip_plaintext_openrouter_key(data):
+                CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
+        except Exception:
+            pass
+
+
+def has_openrouter_vault_key() -> bool:
+    return _openrouter_vault.exists()
+
+
+def get_openrouter_key() -> str | None:
+    """Retrieve OpenRouter API key from encrypted vault; migrates legacy plaintext or reads env fallback."""
+    val = _openrouter_vault.load()
+    if val:
+        return val
+    cfg = load_api_keys()
+    legacy = str(cfg.get("openrouter_api_key") or "").strip()
+    if not legacy:
+        prov = cfg.get("providers")
+        creds = prov.get("creds") if isinstance(prov, dict) else None
+        or_cfg = creds.get("openrouter") if isinstance(creds, dict) else None
+        if isinstance(or_cfg, dict):
+            legacy = str(or_cfg.get("api_key") or "").strip()
+    if legacy:
+        save_openrouter_key(legacy)
+        return legacy
+    env_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    return env_key or None
+
+
+def is_openrouter_configured() -> bool:
+    key = get_openrouter_key()
+    return bool(key and len(key.strip()) >= 8)
+
+
+def is_any_engine_configured() -> bool:
+    """True when Gemini is configured OR pipeline mode has a configured LLM."""
+    if is_configured():
+        return True
+    if get_provider_mode() == PROVIDER_MODE_PIPELINE:
+        llm = str(get_pipeline().get("llm") or "").strip()
+        if not llm:
+            return False
+        if llm == "openrouter":
+            return is_openrouter_configured()
+        return True
+    return False
+
+
+def verify_openrouter_api_key(
+    api_key: str,
+    timeout: float = 12.0,
+    base_url: str = "https://openrouter.ai/api/v1",
+) -> tuple[str, bool, str]:
+    """Safely validate an OpenRouter API key via GET /api/v1/key without leaking secrets.
+
+    Returns (status_label, ok, detail_message).
+    """
+    clean = (api_key or "").strip()
+    if not clean:
+        return "Invalid API Key.", False, "Please enter an OpenRouter API key."
+
+    root = (base_url or "https://openrouter.ai/api/v1").strip().rstrip("/")
+    headers = {
+        "Authorization": f"Bearer {clean}",
+        "HTTP-Referer": "https://github.com/mohitraj8503/JARVIS-Mark-LVII",
+        "X-Title": "JARVIS Mark LVII",
+    }
+
+    try:
+        import httpx
+
+        with httpx.Client(timeout=timeout) as client:
+            resp = client.get(f"{root}/key", headers=headers)
+    except Exception as exc:
+        msg = scrub_secret(str(exc), clean)
+        low = msg.lower()
+        if any(k in low for k in ("timeout", "timed out")):
+            return "Network Timeout.", False, "Timed out contacting OpenRouter API."
+        return "Network Error.", False, "Could not reach OpenRouter API. Check your internet connection."
+
+    status = resp.status_code
+    if status == 200:
+        try:
+            payload = resp.json()
+        except Exception:
+            return "Unexpected Response.", False, "OpenRouter returned a malformed key verification response."
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+            return "Unexpected Response.", False, "OpenRouter key response is missing expected metadata."
+        info = payload["data"]
+        if info.get("disabled") is True:
+            return "API Key Disabled.", False, "This OpenRouter API key is disabled."
+        details: list[str] = []
+        label = str(info.get("label") or info.get("name") or "").strip()
+        if label:
+            details.append(f"key: {scrub_secret(label, clean)}")
+        rem = info.get("limit_remaining")
+        if isinstance(rem, (int, float)):
+            details.append(f"remaining limit: ${rem:.2f}")
+        elif info.get("is_free_tier"):
+            details.append("free tier")
+        suffix = f" ({', '.join(details)})" if details else ""
+        return "Connected Successfully.", True, f"Authenticated with OpenRouter{suffix}."
+
+    if status == 401:
+        return "Invalid API Key.", False, "OpenRouter rejected this API key. Check your key at openrouter.ai/keys."
+    if status == 403:
+        return "API Access Restricted.", False, "OpenRouter denied access for this key (403 Forbidden)."
+    if status == 402:
+        return "Insufficient Credits.", False, "OpenRouter account or key has insufficient credits (402)."
+    if status == 429:
+        return "Rate Limited.", False, "OpenRouter rate limit reached (429). Try again shortly."
+    if status >= 500:
+        return "Service Unavailable.", False, f"OpenRouter service is temporarily unavailable (HTTP {status})."
+    detail = scrub_secret((resp.text or "")[:160], clean)
+    return "Verification Failed.", False, f"OpenRouter returned HTTP {status}{': ' + detail if detail else '.'}"
 
 
 def verify_gemini_api_key(api_key: str) -> tuple[str, bool, str]:
@@ -634,13 +852,20 @@ def save_provider_mode(mode: str) -> None:
 def save_provider_config(provider_id: str, values: dict) -> None:
     """Merge settings for one provider. Only the given keys are touched, so the
     panel can save one field without reading and rewriting the rest."""
+    clean_vals = dict(values or {})
+    if provider_id == "openrouter" and "api_key" in clean_vals:
+        raw_key = str(clean_vals.pop("api_key") or "").strip()
+        if raw_key:
+            save_openrouter_key(raw_key)
     p = get_providers()
     creds = p.get("creds")
     if not isinstance(creds, dict):
         creds = {}
     cur = creds.get(provider_id)
     cur = dict(cur) if isinstance(cur, dict) else {}
-    cur.update(values or {})
+    cur.update(clean_vals)
+    if provider_id == "openrouter":
+        cur.pop("api_key", None)
     creds[provider_id] = cur
     p["creds"] = creds
     _patch_config(providers=p)
@@ -718,9 +943,16 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
         store = block.get("creds")
         store = dict(store) if isinstance(store, dict) else {}
         for pid, values in (creds or {}).items():
+            clean_vals = dict(values or {})
+            if pid == "openrouter" and "api_key" in clean_vals:
+                raw_key = str(clean_vals.pop("api_key") or "").strip()
+                if raw_key:
+                    _openrouter_vault.save(raw_key)
             one = store.get(pid)
             one = dict(one) if isinstance(one, dict) else {}
-            one.update(values or {})
+            one.update(clean_vals)
+            if pid == "openrouter":
+                one.pop("api_key", None)
             store[pid] = one
         block["creds"] = store
     if sidecar is not None:
@@ -729,6 +961,7 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
         block["sidecar_first"] = bool(sidecar_first)
 
     data["providers"] = block
+    _strip_plaintext_openrouter_key(data)
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
 
 

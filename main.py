@@ -655,6 +655,7 @@ class JarvisLive:
         # loop as words arrive, drained by the playback loop against the audio.
         self._visemes              = VisemeStream()
         self._last_out_logged      = ""      # de-dupes a re-sent transcript tail
+        self._streaming_active     = False   # True while incremental chunks are shown in UI
         # Push-to-talk
         self._ptt_enabled          = False
         self._ptt_held             = False
@@ -1108,6 +1109,12 @@ class JarvisLive:
         # Draining the queue stops the speakers, but a local engine is still
         # generating the rest of the answer and would keep filling it back up.
         # Live has nothing to cancel here — the server stops on its own.
+        if self._streaming_active:
+            self._streaming_active = False
+            try:
+                self.ui.stream_end(cancelled=True)
+            except Exception:
+                pass
         if self._engine is not None:
             try:
                 self._engine.interrupt()
@@ -1700,6 +1707,7 @@ class JarvisLive:
     async def _receive_audio(self):
         print("[JARVIS] 👂 Recv started")
         out_buf, in_buf = [], []
+        stream_buf: list[str] = []
 
         try:
             while True:
@@ -1739,6 +1747,12 @@ class JarvisLive:
                     if response.server_content:
                         sc = response.server_content
 
+                        chunk = getattr(sc, "stream_chunk", None)
+                        if chunk:
+                            self._streaming_active = True
+                            stream_buf.append(chunk)
+                            self.ui.stream_chunk(chunk, speaker=self._asst_name)
+
                         if sc.output_transcription and sc.output_transcription.text:
                             txt = _clean_transcript(sc.output_transcription.text)
                             # A turn that involves a tool call passes through
@@ -1770,10 +1784,19 @@ class JarvisLive:
                             # flag and skip all further processing for that turn.
                             if self._interrupted:
                                 self._interrupted = False
+                                if self._streaming_active:
+                                    self._streaming_active = False
+                                    self.ui.stream_end(cancelled=True)
                                 in_buf  = []
                                 out_buf = []
+                                stream_buf = []
                                 self._visemes.reset()
                                 continue
+
+                            was_streaming = self._streaming_active
+                            if was_streaming:
+                                self._streaming_active = False
+                                self.ui.stream_end(cancelled=False)
 
                             full_in = " ".join(in_buf).strip()
                             if full_in:
@@ -1789,7 +1812,11 @@ class JarvisLive:
                                     }))
                             in_buf = []
 
-                            full_out = " ".join(out_buf).strip()
+                            full_out = (
+                                "".join(stream_buf).strip()
+                                if (was_streaming and stream_buf)
+                                else " ".join(out_buf).strip()
+                            )
                             # Second line of defence: even if a repeat slips
                             # into a *fresh* buffer after a flush, never log the
                             # same answer (or a tail of it) twice in a row.
@@ -1798,7 +1825,8 @@ class JarvisLive:
                                     full_out = ""
                             if full_out:
                                 self._last_out_logged = full_out
-                                self.ui.write_log(f"{self._asst_name}: {full_out}")
+                                if not was_streaming:
+                                    self.ui.write_log(f"{self._asst_name}: {full_out}")
                                 self._session_log.append(f"{self._asst_name}: {full_out}")
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
@@ -1807,6 +1835,7 @@ class JarvisLive:
                                         "ts": datetime.now().isoformat(),
                                     }))
                             out_buf = []
+                            stream_buf = []
 
                             if self._vision_close_pending:
                                 # This turn_complete IS the vision answer — close camera + release busy flag
@@ -1818,6 +1847,10 @@ class JarvisLive:
                                 asyncio.create_task(_cam_close())
 
                     if response.tool_call:
+                        if self._streaming_active:
+                            self._streaming_active = False
+                            self.ui.stream_end(cancelled=False)
+                        stream_buf = []
                         if in_buf:
                             self._latest_user_request = " ".join(in_buf).strip()
                         fn_responses = []

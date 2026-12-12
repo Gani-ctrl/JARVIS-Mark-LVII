@@ -33,7 +33,7 @@ from .base import Field, caps_of, validate
 # see the module docstring. A name here that does not import is reported and
 # skipped, never raised.
 _MODULES: dict[str, tuple[str, ...]] = {
-    "llm": ("llm_openai",),
+    "llm": ("llm_openai", "llm_openrouter"),
     "stt": ("stt_whisper",),
     "tts": ("tts_piper", "tts_system", "tts_elevenlabs"),
     "engine": ("engine_pipeline",),
@@ -164,6 +164,15 @@ def missing_fields(provider_id: str, cfg: dict) -> list[str]:
     decl = get_declaration(provider_id)
     if decl is None:
         return []
+    mod_name = decl.get("_module")
+    if mod_name:
+        try:
+            mod = importlib.import_module(f".{mod_name}", __package__)
+            custom_fn = getattr(mod, "missing_fields", None)
+            if callable(custom_fn):
+                return list(custom_fn(cfg or {}))
+        except Exception:
+            pass
     return [f.label for f in decl.get("needs", ())
             if isinstance(f, Field) and f.required
             and not str(cfg.get(f.key, "")).strip()]

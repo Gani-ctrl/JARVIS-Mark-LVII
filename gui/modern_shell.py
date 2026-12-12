@@ -760,6 +760,9 @@ class SettingsWorkspace(QWidget):
     _integ_toast = pyqtSignal(str, bool)
     _drive_folders_loaded = pyqtSignal(list, str)
     _update_check_done = pyqtSignal(str)
+    _or_models_loaded = pyqtSignal(list, str)
+    _or_key_verified = pyqtSignal(bool, str, str, bool)
+    _gemini_key_verified = pyqtSignal(bool, str, str)
 
     _CATEGORIES = [
         ("appearance", "palette", "Appearance", None),
@@ -920,6 +923,9 @@ class SettingsWorkspace(QWidget):
         self._integ_updated.connect(self._apply_integration_status)
         self._integ_toast.connect(self._show_integ_status)
         self._drive_folders_loaded.connect(self._on_drive_folders_loaded)
+        self._or_models_loaded.connect(self._on_or_models_loaded)
+        self._or_key_verified.connect(self._on_or_key_verified)
+        self._gemini_key_verified.connect(self._on_gemini_key_verified)
 
         self._build_pages()
         self._select("appearance", 0)
@@ -1192,19 +1198,339 @@ class SettingsWorkspace(QWidget):
         return page
 
     # ── 2. AI Engine & Models ───────────────────────────────────────────────
+    @staticmethod
+    def _engine_combo_value(box: QComboBox) -> str:
+        if box.isEditable():
+            txt = box.currentText().strip()
+            if not txt:
+                return ""
+            idx = box.findText(txt)
+            if idx >= 0:
+                data = box.itemData(idx)
+                if data is not None and str(data).strip():
+                    return str(data).strip()
+            if " (" in txt and txt.endswith(")"):
+                cand = txt[txt.rfind("(") + 1 : -1].strip()
+                if cand and "/" in cand:
+                    return cand
+            return txt
+        data = box.currentData()
+        return str(data).strip() if data is not None else box.currentText().strip()
+
+    def _refresh_openrouter_models(self, explicit: bool = True) -> None:
+        ui = getattr(self, "_engine_ui", None)
+        if not ui:
+            return
+        if ui.get("or_fetching"):
+            return
+        ui["or_fetching"] = True
+        ui["or_refresh_btn"].setEnabled(False)
+        if explicit:
+            ui["status"].setText("Loading OpenRouter model catalog...")
+        key_override = ui["or_key_in"].text().strip()
+
+        def _work():
+            try:
+                from memory.config_manager import get_openrouter_key, scrub_secret
+                from providers.llm_openrouter import discover_models
+
+                api_key = key_override or get_openrouter_key() or ""
+                models = discover_models(
+                    api_key=api_key,
+                    timeout=10.0,
+                    user_filtered=bool(api_key),
+                    use_cache=False,
+                )
+                self._or_models_loaded.emit(models, "")
+            except Exception as e:
+                from memory.config_manager import scrub_secret
+
+                self._or_models_loaded.emit([], scrub_secret(str(e)))
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    def _on_or_models_loaded(self, models: list, error: str) -> None:
+        ui = getattr(self, "_engine_ui", None)
+        if not ui:
+            return
+        ui["or_fetching"] = False
+        ui["or_refresh_btn"].setEnabled(True)
+        model_cb: QComboBox = ui["or_model_cb"]
+        fb_cb: QComboBox = ui["or_fb_model_cb"]
+        status: QLabel = ui["status"]
+
+        if error and not models:
+            status.setText(f"OpenRouter model discovery failed: {error}")
+            return
+        if not models:
+            status.setText("OpenRouter returned an empty model list.")
+            return
+
+        saved_model = self._engine_combo_value(model_cb)
+        saved_fb = self._engine_combo_value(fb_cb)
+
+        model_cb.blockSignals(True)
+        model_cb.clear()
+        found_saved = False
+        for item in models:
+            mid = str(item.get("id") or "").strip()
+            if not mid:
+                continue
+            label = str(item.get("display_label") or mid)
+            model_cb.addItem(label, mid)
+            if mid == saved_model:
+                found_saved = True
+        if saved_model:
+            idx = model_cb.findData(saved_model)
+            if idx >= 0:
+                model_cb.setCurrentIndex(idx)
+            else:
+                model_cb.addItem(f"{saved_model} (unavailable in catalog)", saved_model)
+                model_cb.setCurrentIndex(model_cb.count() - 1)
+        elif model_cb.count() > 0:
+            model_cb.setCurrentIndex(0)
+        model_cb.blockSignals(False)
+
+        fb_cb.blockSignals(True)
+        fb_cb.clear()
+        fb_cb.addItem("None", "")
+        for item in models:
+            mid = str(item.get("id") or "").strip()
+            if mid:
+                fb_cb.addItem(str(item.get("display_label") or mid), mid)
+        if saved_fb:
+            fidx = fb_cb.findData(saved_fb)
+            if fidx < 0:
+                fb_cb.addItem(f"{saved_fb} (unavailable in catalog)", saved_fb)
+                fidx = fb_cb.count() - 1
+            fb_cb.setCurrentIndex(fidx)
+        else:
+            fb_cb.setCurrentIndex(0)
+        fb_cb.blockSignals(False)
+
+        if saved_model and not found_saved:
+            status.setText(
+                f"Loaded {len(models)} OpenRouter models; saved model '{saved_model}' was not returned (may be unavailable)."
+            )
+        else:
+            status.setText(f"Loaded {len(models)} OpenRouter models.")
+
+    def _on_or_key_verified(self, ok: bool, detail: str, key_used: str, save_after: bool) -> None:
+        ui = getattr(self, "_engine_ui", None)
+        if not ui:
+            return
+        ui["or_verify_btn"].setEnabled(True)
+        ui["save_btn"].setEnabled(True)
+        status: QLabel = ui["status"]
+        if not ok:
+            status.setText(f"OpenRouter key verification failed: {detail}")
+            return
+        if save_after and key_used:
+            config_manager.save_openrouter_key(key_used)
+            ui["or_key_in"].clear()
+            ui["or_key_in"].setPlaceholderText(
+                f"Configured ({config_manager.mask_api_key(key_used)}) — paste new key to replace"
+            )
+            try:
+                from providers import registry
+                registry.reset()
+            except Exception:
+                pass
+            status.setText("OpenRouter API key verified, stored encrypted, and settings applied.")
+            if self._cb.get("on_engine_changed"):
+                self._cb["on_engine_changed"]()
+            self._refresh_openrouter_models(explicit=False)
+        else:
+            status.setText(f"OpenRouter API key valid ({detail}). Click Save Engine Settings to apply.")
+
+    def _on_gemini_key_verified(self, ok: bool, detail: str, new_key: str) -> None:
+        ui = getattr(self, "_engine_ui", None)
+        if not ui:
+            return
+        ui["save_btn"].setEnabled(True)
+        status: QLabel = ui["status"]
+        if not ok:
+            status.setText(f"Gemini key verification failed: {detail}")
+            return
+        config_manager.save_api_keys(new_key)
+        ui["gem_key_in"].clear()
+        ui["gem_key_in"].setPlaceholderText("Configured (DPAPI encrypted) — paste new key to replace")
+        if self._cb.get("on_gemini_configured"):
+            self._cb["on_gemini_configured"]()
+        status.setText("Gemini API key verified & saved securely.")
+
     def _page_engine(self) -> QWidget:
         page, lay, status = self._page_shell(
             "AI Engine & Models",
-            "Configure Gemini cloud API or local Ollama / OpenAI-compatible inference.",
+            "Configure Gemini Live, OpenRouter multi-model cloud routing, or local Ollama inference.",
         )
 
-        mode_cb = QComboBox()
-        mode_cb.addItems(["gemini", "custom"])
-        mode_cb.setCurrentText(config_manager.get_provider_mode() or "gemini")
-        mode_cb.setFixedSize(260, 36)
-        mode_cb.setStyleSheet(_input_style())
-        self._row(lay, "Provider mode", "Use 'gemini' for Google Cloud or 'custom' for local Ollama.", mode_cb)
+        cur_mode = config_manager.get_provider_mode() or "gemini"
+        cur_pipe = dict(config_manager.get_pipeline() or {})
+        cur_llm = str(cur_pipe.get("llm") or "")
 
+        mode_cb = QComboBox()
+        mode_cb.addItem("Gemini Live (Google Cloud)", "gemini")
+        mode_cb.addItem("OpenRouter (Multi-Model Cloud)", "openrouter")
+        mode_cb.addItem("Local / Ollama Pipeline", "ollama")
+        mode_cb.addItem("Custom (Legacy Local / Compat)", "custom")
+        if cur_mode == "pipeline" and cur_llm == "openrouter":
+            mode_val = "openrouter"
+        elif cur_mode == "pipeline" and cur_llm == "ollama":
+            mode_val = "ollama"
+        elif cur_mode == "pipeline" and cur_llm:
+            mode_val = f"pipeline:{cur_llm}"
+            mode_cb.addItem(f"Pipeline ({cur_llm})", mode_val)
+        elif cur_mode == "custom":
+            mode_val = "custom"
+        else:
+            mode_val = "gemini"
+        midx = mode_cb.findData(mode_val)
+        if midx >= 0:
+            mode_cb.setCurrentIndex(midx)
+        mode_cb.setFixedSize(290, 36)
+        mode_cb.setStyleSheet(_input_style())
+        self._row(
+            lay,
+            "Active AI engine",
+            "Select Gemini Live, OpenRouter multi-model cloud routing, or local Ollama.",
+            mode_cb,
+        )
+
+        # ── OpenRouter configuration ────────────────────────────────────────
+        or_cfg = config_manager.get_provider_config("openrouter") or {}
+        or_key_wrap = QWidget()
+        okl = QHBoxLayout(or_key_wrap)
+        okl.setContentsMargins(0, 0, 0, 0)
+        okl.setSpacing(8)
+        or_key_in = QLineEdit("")
+        or_key_in.setEchoMode(QLineEdit.EchoMode.Password)
+        or_key_in.setPlaceholderText(
+            f"Configured ({config_manager.mask_api_key(config_manager.get_openrouter_key())}) — paste new key to replace"
+            if config_manager.is_openrouter_configured()
+            else "sk-or-v1-..."
+        )
+        or_key_in.setFixedWidth(250)
+        or_eye_btn = QPushButton("Show")
+        or_eye_btn.setFixedWidth(64)
+        or_eye_btn.setStyleSheet(_btn_secondary())
+
+        def _toggle_or_eye():
+            masked = or_key_in.echoMode() == QLineEdit.EchoMode.Password
+            or_key_in.setEchoMode(QLineEdit.EchoMode.Normal if masked else QLineEdit.EchoMode.Password)
+            or_eye_btn.setText("Hide" if masked else "Show")
+
+        or_eye_btn.clicked.connect(_toggle_or_eye)
+
+        or_verify_btn = QPushButton("Verify Key")
+        or_verify_btn.setStyleSheet(_btn_secondary())
+
+        or_get_btn = QPushButton("Get Key")
+        or_get_btn.setStyleSheet(_btn_secondary())
+        or_get_btn.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl("https://openrouter.ai/keys"))
+        )
+
+        or_rm_btn = QPushButton("Remove")
+        or_rm_btn.setStyleSheet(_btn_secondary())
+
+        def _remove_or_key():
+            config_manager.delete_openrouter_key()
+            or_key_in.clear()
+            or_key_in.setPlaceholderText("sk-or-v1-...")
+            try:
+                from providers import registry
+                registry.reset()
+            except Exception:
+                pass
+            status.setText("Stored OpenRouter API key removed.")
+
+        or_rm_btn.clicked.connect(_remove_or_key)
+
+        okl.addWidget(or_key_in)
+        okl.addWidget(or_eye_btn)
+        okl.addWidget(or_verify_btn)
+        okl.addWidget(or_get_btn)
+        okl.addWidget(or_rm_btn)
+        self._row(
+            lay,
+            "OpenRouter API key",
+            f"Encrypted locally ({config_manager.openrouter_vault_backend()}); never shown in full.",
+            or_key_wrap,
+        )
+
+        or_model_wrap = QWidget()
+        oml = QHBoxLayout(or_model_wrap)
+        oml.setContentsMargins(0, 0, 0, 0)
+        oml.setSpacing(8)
+        or_model_cb = QComboBox()
+        or_model_cb.setEditable(True)
+        or_model_cb.setFixedSize(290, 36)
+        or_model_cb.setStyleSheet(_input_style())
+        try:
+            from providers.llm_openrouter import DEFAULT_MODEL, cached_model_info
+
+            cached = cached_model_info()
+            preset_models = (
+                [(m["display_label"], m["id"]) for m in cached]
+                if cached
+                else [(f"{DEFAULT_MODEL}", DEFAULT_MODEL)]
+            )
+        except Exception:
+            preset_models = [("openai/gpt-4o-mini", "openai/gpt-4o-mini")]
+        for label, mid in preset_models:
+            or_model_cb.addItem(label, mid)
+        saved_or_model = str(or_cfg.get("model") or "openai/gpt-4o-mini").strip()
+        sidx = or_model_cb.findData(saved_or_model)
+        if sidx < 0:
+            or_model_cb.addItem(saved_or_model, saved_or_model)
+            sidx = or_model_cb.count() - 1
+        or_model_cb.setCurrentIndex(sidx)
+
+        or_refresh_btn = QPushButton("Refresh Models")
+        or_refresh_btn.setStyleSheet(_btn_secondary())
+        oml.addWidget(or_model_cb)
+        oml.addWidget(or_refresh_btn)
+        self._row(
+            lay,
+            "OpenRouter model",
+            "Discover live models from OpenRouter or enter any OpenRouter model slug.",
+            or_model_wrap,
+        )
+
+        or_fb_wrap = QWidget()
+        ofl = QHBoxLayout(or_fb_wrap)
+        ofl.setContentsMargins(0, 0, 0, 0)
+        ofl.setSpacing(8)
+        or_fb_model_cb = QComboBox()
+        or_fb_model_cb.setEditable(True)
+        or_fb_model_cb.setFixedSize(220, 36)
+        or_fb_model_cb.setStyleSheet(_input_style())
+        or_fb_model_cb.addItem("None", "")
+        saved_fb_model = str(or_cfg.get("fallback_model") or "").strip()
+        if saved_fb_model:
+            or_fb_model_cb.addItem(saved_fb_model, saved_fb_model)
+            or_fb_model_cb.setCurrentIndex(1)
+
+        or_fb_prov_cb = QComboBox()
+        or_fb_prov_cb.setFixedSize(140, 36)
+        or_fb_prov_cb.setStyleSheet(_input_style())
+        or_fb_prov_cb.addItem("Provider: None", "none")
+        or_fb_prov_cb.addItem("Provider: Gemini", "gemini")
+        or_fb_prov_cb.addItem("Provider: Ollama", "ollama")
+        saved_fb_prov = str(or_cfg.get("fallback_provider") or "none").strip().lower()
+        pidx = or_fb_prov_cb.findData(saved_fb_prov)
+        or_fb_prov_cb.setCurrentIndex(pidx if pidx >= 0 else 0)
+        ofl.addWidget(or_fb_model_cb)
+        ofl.addWidget(or_fb_prov_cb)
+        self._row(
+            lay,
+            "OpenRouter fallback",
+            "Backup OpenRouter model and secondary provider on rate limits or outages.",
+            or_fb_wrap,
+        )
+
+        # ── Gemini API key ──────────────────────────────────────────────────
         key_wrap = QWidget()
         kl = QHBoxLayout(key_wrap)
         kl.setContentsMargins(0, 0, 0, 0)
@@ -1249,7 +1575,7 @@ class SettingsWorkspace(QWidget):
         self._row(
             lay,
             "Gemini API key",
-            "Encrypted locally with Windows DPAPI; never displayed after saving.",
+            "Encrypted locally; never displayed after saving.",
             key_wrap,
         )
 
@@ -1266,29 +1592,126 @@ class SettingsWorkspace(QWidget):
         al = QHBoxLayout(actions)
         al.setContentsMargins(0, 0, 0, 0)
         al.setSpacing(10)
-        save_btn = QPushButton("Verify & Save Key" if True else "Save Engine Settings")
+        save_btn = QPushButton("Save Engine Settings")
         save_btn.setStyleSheet(_btn_primary())
 
+        self._engine_ui = {
+            "mode_cb": mode_cb,
+            "or_key_in": or_key_in,
+            "or_verify_btn": or_verify_btn,
+            "or_rm_btn": or_rm_btn,
+            "or_model_cb": or_model_cb,
+            "or_refresh_btn": or_refresh_btn,
+            "or_fb_model_cb": or_fb_model_cb,
+            "or_fb_prov_cb": or_fb_prov_cb,
+            "gem_key_in": key_in,
+            "save_btn": save_btn,
+            "status": status,
+            "or_fetching": False,
+        }
+
+        def _verify_or_key_clicked(*, save_after: bool = False):
+            candidate = or_key_in.text().strip() or (config_manager.get_openrouter_key() or "")
+            if not candidate:
+                status.setText("Enter an OpenRouter API key first.")
+                return
+            or_verify_btn.setEnabled(False)
+            save_btn.setEnabled(False)
+            status.setText("Verifying OpenRouter API key...")
+
+            def _work():
+                _lbl, ok, detail = config_manager.verify_openrouter_api_key(candidate)
+                self._or_key_verified.emit(bool(ok), str(detail), or_key_in.text().strip(), save_after)
+
+            threading.Thread(target=_work, daemon=True).start()
+
+        or_verify_btn.clicked.connect(lambda: _verify_or_key_clicked(save_after=False))
+        or_refresh_btn.clicked.connect(lambda: self._refresh_openrouter_models(explicit=True))
+
+        def _on_mode_changed():
+            if mode_cb.currentData() == "openrouter" and config_manager.is_openrouter_configured():
+                self._refresh_openrouter_models(explicit=True)
+
+        mode_cb.currentIndexChanged.connect(_on_mode_changed)
+
         def _save_engine():
-            config_manager.save_provider_mode(mode_cb.currentText())
-            config_manager.save_provider_config(
-                "ollama", {"base_url": url_in.text().strip(), "model": model_in.text().strip()}
+            chosen = str(mode_cb.currentData() or "gemini")
+            new_gem_key = key_in.text().strip()
+            new_or_key = or_key_in.text().strip()
+
+            before = (
+                config_manager.get_provider_mode(),
+                dict(config_manager.get_pipeline() or {}),
+                dict(config_manager.get_provider_config("openrouter") or {}),
             )
-            new_key = key_in.text().strip()
-            if new_key:
-                status.setText("Verifying Gemini API key...")
-                ok, msg = config_manager.verify_gemini_api_key(new_key)
-                if not ok:
-                    status.setText(f"Key verification failed: {msg}")
-                    return
-                config_manager.save_api_keys(new_key)
-                key_in.clear()
-                key_in.setPlaceholderText("Configured (DPAPI encrypted) — paste new key to replace")
-                if self._cb.get("on_gemini_configured"):
-                    self._cb["on_gemini_configured"]()
-                status.setText("Gemini API key verified & saved securely.")
+
+            config_manager.save_provider_config(
+                "ollama",
+                {"base_url": url_in.text().strip(), "model": model_in.text().strip()},
+            )
+            config_manager.save_provider_config(
+                "openrouter",
+                {
+                    "model": self._engine_combo_value(or_model_cb),
+                    "fallback_model": self._engine_combo_value(or_fb_model_cb),
+                    "fallback_provider": str(or_fb_prov_cb.currentData() or "none"),
+                },
+            )
+
+            if chosen == "openrouter":
+                pipe = dict(config_manager.get_pipeline() or {})
+                pipe["llm"] = "openrouter"
+                config_manager.save_providers(
+                    mode="pipeline",
+                    pipeline=pipe,
+                    creds={},
+                )
+            elif chosen == "ollama":
+                pipe = dict(config_manager.get_pipeline() or {})
+                pipe["llm"] = "ollama"
+                config_manager.save_providers(
+                    mode="pipeline",
+                    pipeline=pipe,
+                    creds={},
+                )
+            elif chosen.startswith("pipeline:"):
+                config_manager.save_provider_mode("pipeline")
             else:
-                status.setText("AI engine configuration saved.")
+                config_manager.save_provider_mode(chosen)
+
+            try:
+                from providers import registry
+                registry.reset()
+            except Exception:
+                pass
+
+            if new_or_key:
+                _verify_or_key_clicked(save_after=True)
+                return
+
+            if new_gem_key:
+                save_btn.setEnabled(False)
+                status.setText("Verifying Gemini API key...")
+
+                def _gwork():
+                    _lbl, gok, gdetail = config_manager.verify_gemini_api_key(new_gem_key)
+                    self._gemini_key_verified.emit(bool(gok), str(gdetail), new_gem_key)
+
+                threading.Thread(target=_gwork, daemon=True).start()
+                return
+
+            after = (
+                config_manager.get_provider_mode(),
+                dict(config_manager.get_pipeline() or {}),
+                dict(config_manager.get_provider_config("openrouter") or {}),
+            )
+            if chosen == "openrouter" and not config_manager.is_openrouter_configured():
+                status.setText("OpenRouter selected — enter and verify your OpenRouter API key.")
+                return
+
+            status.setText("AI engine configuration saved.")
+            if before != after and self._cb.get("on_engine_changed"):
+                self._cb["on_engine_changed"]()
 
         save_btn.clicked.connect(_save_engine)
         adv_btn = QPushButton("Open Full Providers Panel…")
